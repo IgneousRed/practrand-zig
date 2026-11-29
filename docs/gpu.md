@@ -22,7 +22,7 @@ python3 -B tools/zig_run.py build -Dmetal=true
 
 This is a Debug development build; add `-Doptimize=ReleaseFast` for timing.
 The backend is validated on Apple M2. Other Metal devices require validation.
-The application's existing macOS/Linux platform scope remains applicable.
+Native Linux GPU execution remains unverified.
 CPU-only builds need neither GPU option.
 
 The default Nix environment has no Vulkan SDK or runtime dependency. The Zig
