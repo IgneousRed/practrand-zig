@@ -219,6 +219,49 @@ test "queued GPU requests retain independent failures and borrowed storage" {
     try std.testing.expectEqual(@as(usize, 2), contexts[3].calls);
 }
 
+test "Mod3 handoff packs every four-trit combination in stream order" {
+    const a = std.testing.allocator;
+    const input = try a.alloc(u8, 81 * 1024);
+    defer a.free(input);
+    var device: Gpu = undefined;
+    try device.init(a, 128 << 10, library);
+    defer device.deinit();
+    const Work = struct {
+        device: *Gpu,
+        input: []u8,
+        fn run(raw: *anyopaque) !void {
+            const work: *@This() = @ptrCast(@alignCast(raw));
+            for ([_]u5{ 6, 9 }) |layers| {
+                const group = @as(usize, 1) << (layers - 1);
+                @memset(work.input, 0);
+                for (0..work.input.len / (4 * group)) |window| {
+                    var digits = window % 81;
+                    for (0..4) |i| {
+                        work.input[(4 * window + i) * group] = @intCast(digits % 3);
+                        digits /= 3;
+                    }
+                }
+                const args = Gpu.CountInput{ .kind = .mod3, .bytes = work.input, .initial = @splat(19682), .warmup = @splat(8) };
+                const result = if (layers == 6) try work.device.count(args) else try work.device.countMod3(args);
+                const handoff = result[@as(usize, layers) * 19683 ..];
+                try std.testing.expectEqual(work.input.len / (4 * group), handoff.len);
+                for (handoff, 0..) |packed_word, i| {
+                    // Each group has only one possibly nonzero byte. Sum the
+                    // original bytes in each pair, independent of histogram history.
+                    const bytes = work.input[i * 4 * group ..];
+                    const older = (@as(u32, bytes[0]) + bytes[group]) % 3;
+                    const newer = (@as(u32, bytes[2 * group]) + bytes[3 * group]) % 3;
+                    try std.testing.expectEqual(older | (newer << 16), packed_word);
+                }
+            }
+        }
+    };
+    var work = Work{ .device = &device, .input = input };
+    var request = Gpu.Request.init(.{ .context = &work, .run = Work.run });
+    device.start(&request);
+    try device.wait(&request);
+}
+
 test "GPU counter deltas and rolling state match CPU through splits and fallback" {
     const b = @import("battery.zig");
     var device: Gpu = undefined;

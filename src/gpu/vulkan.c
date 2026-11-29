@@ -7,7 +7,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 #include "classification.h"
 #include "counts.h"
 #include "fpf.h"
@@ -21,38 +20,51 @@ typedef struct {
 typedef struct {
     Allocation host, local;
 } Buffer;
-// Current kernels share one storage-buffer set and one push-constant block.
-enum { program_max_bindings = 3, dc7_lookup_bytes = 256u * sizeof(uint32_t) };
+// Each kernel binds two storage buffers through the same pipeline layout.
+enum {
+    program_bindings = 2,
+    mod3_bins = 19683u,
+    dc7_bins = 2u * 262144u,
+    dc7_lookup_bytes = 256u * sizeof(uint32_t),
+};
+typedef struct {
+    uint32_t bytes, layers, tile, odd, mask, result_offset;
+    uint32_t initial[9], warmup[9];
+    uint32_t group_end[8]; // The final level consumes the rest of the dispatch.
+} CountParameters;
+_Static_assert(sizeof(CountParameters) == 128, "count shader parameter layout");
+enum ProgramId { classification_program, counts_program, fpf_program, program_count };
 typedef struct {
     VkDescriptorSetLayout set_layout;
     VkPipelineLayout layout;
-    VkShaderModule shader;
-    VkPipeline pipeline;
     VkDescriptorPool pool;
-    VkDescriptorSet set;
-} Program;
+    VkDescriptorSet sets[program_count];
+    VkPipeline pipelines[program_count];
+} Programs;
 typedef struct {
     VkCommandPool pool;
     VkCommandBuffer buffer;
     VkFence fence;
 } Commands;
-typedef struct CountContext CountContext;
-typedef struct FpfContext FpfContext;
+typedef struct {
+    Buffer buffers[2]; // input with prior tail, histogram readback
+    Commands commands;
+} FpfContext;
 typedef struct {
     VkInstance instance;
     VkPhysicalDevice physical;
     VkDevice device;
+    Programs programs;
     VkQueue queue, fpf_queue;
-    uint32_t queue_family, max_groups_x;
+    uint32_t queue_family, max_groups_x, count_tile;
     pthread_mutex_t queue_mutex, fpf_mutex;
     VkBool32 queue_mutex_ready, fpf_mutex_ready;
-    FpfContext *fpf;
+    FpfContext fpf;
     size_t fpf_capacity;
-    Buffer buffers[3];
-    Program program;
+    Buffer upload, classification_io;
     Commands commands;
     size_t capacity;
-    CountContext *counts;
+    Buffer count_readback;
     uint32_t supports_counts;
 } Context;
 
@@ -93,15 +105,17 @@ static void destroy_buffer(VkDevice device, Buffer *b) {
     release_allocation(device, &b->local);
     release_allocation(device, &b->host);
 }
-static int create_buffer(Context *t, Buffer *b, VkDeviceSize bytes, char *error, size_t error_size) {
-    if (allocate_buffer(t, &b->host, bytes, VK_TRUE, error, error_size)) return -1;
-    // Unified memory can be bound directly. Keep shader reads and atomics
-    // in device-local memory when a mapped allocation lives on another heap.
-    if (b->host.flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) return 0;
-    return allocate_buffer(t, &b->local, bytes, VK_FALSE, error, error_size);
-}
 static VkBuffer storage(const Buffer *b) {
     return b->local.buffer ? b->local.buffer : b->host.buffer;
+}
+static int create_storage(Context *t, Buffer *b, VkDeviceSize bytes, VkDescriptorBufferInfo *info,
+    char *error, size_t error_size) {
+    if (allocate_buffer(t, &b->host, bytes, VK_TRUE, error, error_size)) return -1;
+    // Bind unified memory directly. Stage transfers only for separate heaps.
+    if (!(b->host.flags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
+        allocate_buffer(t, &b->local, bytes, VK_FALSE, error, error_size)) return -1;
+    if (info) *info = (VkDescriptorBufferInfo){.buffer = storage(b), .range = bytes};
+    return 0;
 }
 static void memory_barrier(VkCommandBuffer command, VkPipelineStageFlags from_stage, VkAccessFlags from_access,
     VkPipelineStageFlags to_stage, VkAccessFlags to_access) {
@@ -124,47 +138,69 @@ static void transfers_to_compute(VkCommandBuffer command) {
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
 }
 
-static void destroy_program(VkDevice device, Program *p) {
-    if (p->pool) vkDestroyDescriptorPool(device, p->pool, NULL);
-    if (p->pipeline) vkDestroyPipeline(device, p->pipeline, NULL);
-    if (p->shader) vkDestroyShaderModule(device, p->shader, NULL);
-    if (p->layout) vkDestroyPipelineLayout(device, p->layout, NULL);
-    if (p->set_layout) vkDestroyDescriptorSetLayout(device, p->set_layout, NULL);
+static void destroy_program(Context *t, enum ProgramId id) {
+    vkDestroyPipeline(t->device, t->programs.pipelines[id], NULL);
+    t->programs.pipelines[id] = VK_NULL_HANDLE;
 }
 
-static int create_program(Context *t, Program *p, const uint32_t *code, size_t code_size,
-    const VkDescriptorBufferInfo *infos, uint32_t bindings_count, uint32_t push_size,
-    char *error, size_t error_size) {
-    VkDescriptorSetLayoutBinding bindings[program_max_bindings];
-    for (uint32_t i = 0; i < bindings_count; ++i) bindings[i] = (VkDescriptorSetLayoutBinding){
+// Allocate the three sets before either service starts. Each owner updates
+// only its own set; the shared descriptor pool is never mutated concurrently.
+static int create_program_layout(Context *t, char *error, size_t error_size) {
+    Programs *p = &t->programs;
+    VkDescriptorSetLayoutBinding bindings[program_bindings];
+    for (uint32_t i = 0; i < program_bindings; ++i) bindings[i] = (VkDescriptorSetLayoutBinding){
         .binding = i, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         .descriptorCount = 1, .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT};
     VkDescriptorSetLayoutCreateInfo set_layout = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = bindings_count, .pBindings = bindings};
+        .bindingCount = program_bindings, .pBindings = bindings};
     CHECK(vkCreateDescriptorSetLayout(t->device, &set_layout, NULL, &p->set_layout));
-    VkPushConstantRange push = {.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .size = push_size};
+    VkPushConstantRange push = {.stageFlags = VK_SHADER_STAGE_COMPUTE_BIT, .size = sizeof(CountParameters)};
     VkPipelineLayoutCreateInfo layout = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .setLayoutCount = 1, .pSetLayouts = &p->set_layout, .pushConstantRangeCount = 1, .pPushConstantRanges = &push};
     CHECK(vkCreatePipelineLayout(t->device, &layout, NULL, &p->layout));
-    VkShaderModuleCreateInfo shader = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = code_size, .pCode = code};
-    CHECK(vkCreateShaderModule(t->device, &shader, NULL, &p->shader));
-    VkComputePipelineCreateInfo pipeline = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = p->layout,
-        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
-            .module = p->shader, .pName = "main"}};
-    CHECK(vkCreateComputePipelines(t->device, VK_NULL_HANDLE, 1, &pipeline, NULL, &p->pipeline));
-    VkDescriptorPoolSize pool_size = {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = bindings_count};
+    VkDescriptorPoolSize pool_size = {.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = program_bindings * program_count};
     VkDescriptorPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-        .maxSets = 1, .poolSizeCount = 1, .pPoolSizes = &pool_size};
+        .maxSets = program_count, .poolSizeCount = 1, .pPoolSizes = &pool_size};
     CHECK(vkCreateDescriptorPool(t->device, &pool, NULL, &p->pool));
+    VkDescriptorSetLayout layouts[program_count];
+    for (unsigned i = 0; i < program_count; ++i) layouts[i] = p->set_layout;
     VkDescriptorSetAllocateInfo set = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
-        .descriptorPool = p->pool, .descriptorSetCount = 1, .pSetLayouts = &p->set_layout};
-    CHECK(vkAllocateDescriptorSets(t->device, &set, &p->set));
-    VkWriteDescriptorSet writes[program_max_bindings];
-    for (uint32_t i = 0; i < bindings_count; ++i) writes[i] = (VkWriteDescriptorSet){
-        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = p->set, .dstBinding = i,
-        .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &infos[i]};
-    vkUpdateDescriptorSets(t->device, bindings_count, writes, 0, NULL);
+        .descriptorPool = p->pool, .descriptorSetCount = program_count, .pSetLayouts = layouts};
+    CHECK(vkAllocateDescriptorSets(t->device, &set, p->sets));
     return 0;
+}
+
+static int create_program(Context *t, enum ProgramId id,
+    const VkDescriptorBufferInfo infos[program_bindings], char *error, size_t error_size) {
+    static const struct { const uint32_t *code; size_t bytes; } shaders[program_count] = {
+        [classification_program] = {classification_spv, sizeof(classification_spv)},
+        [counts_program] = {counts_spv, sizeof(counts_spv)},
+        [fpf_program] = {fpf_spv, sizeof(fpf_spv)},
+    };
+    VkShaderModule module;
+    VkShaderModuleCreateInfo shader = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
+        .codeSize = shaders[id].bytes, .pCode = shaders[id].code};
+    CHECK(vkCreateShaderModule(t->device, &shader, NULL, &module));
+    VkComputePipelineCreateInfo pipeline = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO, .layout = t->programs.layout,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT,
+            .module = module, .pName = "main"}};
+    VkResult status = vkCreateComputePipelines(t->device, VK_NULL_HANDLE, 1, &pipeline, NULL, &t->programs.pipelines[id]);
+    vkDestroyShaderModule(t->device, module, NULL);
+    if (status != VK_SUCCESS) {
+        snprintf(error, error_size, "vkCreateComputePipelines: VkResult %d", status);
+        return -1;
+    }
+    VkWriteDescriptorSet writes[program_bindings];
+    for (uint32_t i = 0; i < program_bindings; ++i) writes[i] = (VkWriteDescriptorSet){
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = t->programs.sets[id], .dstBinding = i,
+        .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &infos[i]};
+    vkUpdateDescriptorSets(t->device, program_bindings, writes, 0, NULL);
+    return 0;
+}
+
+static void bind_program(Context *t, VkCommandBuffer command, enum ProgramId id) {
+    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, t->programs.pipelines[id]);
+    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, t->programs.layout, 0, 1, &t->programs.sets[id], 0, NULL);
 }
 
 static void destroy_counts(Context *t);
@@ -181,7 +217,7 @@ static void destroy_commands(VkDevice device, Commands *c) {
 }
 static int create_commands(Context *t, Commands *c, char *error, size_t error_size) {
     VkCommandPoolCreateInfo pool = {.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
-        .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = t->queue_family};
+        .queueFamilyIndex = t->queue_family};
     CHECK(vkCreateCommandPool(t->device, &pool, NULL, &c->pool));
     VkCommandBufferAllocateInfo buffer = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
         .commandPool = c->pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
@@ -191,7 +227,7 @@ static int create_commands(Context *t, Commands *c, char *error, size_t error_si
     return 0;
 }
 static int begin_commands(Context *t, Commands *c, char *error, size_t error_size) {
-    CHECK(vkResetCommandBuffer(c->buffer, 0));
+    CHECK(vkResetCommandPool(t->device, c->pool, 0));
     CHECK(vkResetFences(t->device, 1, &c->fence));
     VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
         .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
@@ -227,8 +263,12 @@ void pr_gpu_destroy(void *raw) {
         destroy_counts(t);
         destroy_fpf(t);
         destroy_commands(t->device, &t->commands);
-        destroy_program(t->device, &t->program);
-        for (unsigned i = 0; i < 3; ++i) destroy_buffer(t->device, &t->buffers[i]);
+        destroy_program(t, classification_program);
+        destroy_buffer(t->device, &t->classification_io);
+        destroy_buffer(t->device, &t->upload);
+        vkDestroyDescriptorPool(t->device, t->programs.pool, NULL);
+        vkDestroyPipelineLayout(t->device, t->programs.layout, NULL);
+        vkDestroyDescriptorSetLayout(t->device, t->programs.set_layout, NULL);
         vkDestroyDevice(t->device, NULL);
     }
     if (t->instance) vkDestroyInstance(t->instance, NULL);
@@ -318,16 +358,15 @@ static int create_context(Context *t, size_t capacity, char *name, size_t name_s
     vkGetDeviceQueue(t->device, family, queue_count - 1, &t->fpf_queue);
     t->queue_family = family;
     t->max_groups_x = properties.limits.maxComputeWorkGroupCount[0];
+    VkPhysicalDeviceSubgroupProperties subgroup = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES};
+    VkPhysicalDeviceProperties2 details = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &subgroup};
+    vkGetPhysicalDeviceProperties2(t->physical, &details);
+    // Use the device's native execution width, bounded to the counter kernel's tile range.
+    const uint32_t half_group = subgroup.subgroupSize / 2;
+    t->count_tile = half_group < 8 ? 8 : half_group > 128 ? 128 : half_group;
     t->fpf_capacity = capacity < (32u << 20) ? capacity * 2 : (64u << 20);
-    const VkDeviceSize sizes[3] = {capacity + dc7_lookup_bytes, capacity / 32 * sizeof(uint32_t), (capacity / 16 + 3) / 4 * sizeof(uint32_t)};
-    VkDescriptorBufferInfo infos[3];
-    for (uint32_t i = 0; i < 3; ++i) {
-        Buffer *b = &t->buffers[i];
-        if (create_buffer(t, b, sizes[i], error, error_size)) return -1;
-        infos[i] = (VkDescriptorBufferInfo){.buffer = storage(b), .range = i == 0 ? capacity : sizes[i]};
-    }
-    if (create_program(t, &t->program, classification_spv, sizeof(classification_spv),
-        infos, 3, sizeof(uint32_t), error, error_size)) return -1;
+    if (create_storage(t, &t->upload, capacity + dc7_lookup_bytes, NULL, error, error_size)) return -1;
+    if (create_program_layout(t, error, error_size)) return -1;
     if (create_commands(t, &t->commands, error, error_size)) return -1;
     t->capacity = capacity;
     t->supports_counts = count_supported(t, &properties);
@@ -345,71 +384,59 @@ void *pr_gpu_create(size_t capacity, char *name, size_t name_size, char *error, 
 
 int pr_gpu_classify(void *raw, const uint8_t *input, size_t bytes, const uint32_t *ties, uint8_t *output, char *error, size_t error_size) {
     Context *t = raw;
-    memcpy(t->buffers[0].host.mapped, input, bytes);
-    memcpy(t->buffers[1].host.mapped, ties, bytes / 32 * sizeof(uint32_t));
+    // FPF-capable Expanded runs keep C8 on the CPU. Only callers that
+    // actually classify need this buffer and pipeline.
+    if (!t->programs.pipelines[classification_program]) {
+        const VkDeviceSize size = (t->capacity / 16 + 3) / 4 * sizeof(uint32_t);
+        VkDescriptorBufferInfo infos[2] = {{.buffer = storage(&t->upload), .range = t->capacity}};
+        if (create_storage(t, &t->classification_io, size, &infos[1], error, error_size) ||
+            create_program(t, classification_program, infos, error, error_size)) {
+            destroy_program(t, classification_program);
+            destroy_buffer(t->device, &t->classification_io);
+            t->classification_io = (Buffer){0};
+            return -1;
+        }
+    }
+    memcpy(t->upload.host.mapped, input, bytes);
+    // The ABI supplies 16 useful tie bits per 32 input bytes. Pack two
+    // such words per invocation; the last half-word can stand alone.
+    const size_t pairs = bytes / 32;
+    uint32_t *packed = t->classification_io.host.mapped;
+    for (size_t i = 0; i < pairs / 2; ++i)
+        packed[i] = (ties[2 * i] & 65535u) | (ties[2 * i + 1] << 16);
+    if (pairs & 1) packed[pairs / 2] = ties[pairs - 1] & 65535u;
+    const VkDeviceSize packed_bytes = ((pairs + 1) / 2) * sizeof(uint32_t);
     if (begin_commands(t, &t->commands, error, error_size)) return -1;
-    if (upload(t, t->commands.buffer, &t->buffers[0], bytes, error, error_size) ||
-        upload(t, t->commands.buffer, &t->buffers[1], bytes / 32 * sizeof(uint32_t), error, error_size)) return -1;
+    if (upload(t, t->commands.buffer, &t->upload, bytes, error, error_size) ||
+        upload(t, t->commands.buffer, &t->classification_io, packed_bytes, error, error_size)) return -1;
     transfers_to_compute(t->commands.buffer);
-    vkCmdBindPipeline(t->commands.buffer, VK_PIPELINE_BIND_POINT_COMPUTE, t->program.pipeline);
-    vkCmdBindDescriptorSets(t->commands.buffer, VK_PIPELINE_BIND_POINT_COMPUTE, t->program.layout, 0, 1, &t->program.set, 0, NULL);
+    bind_program(t, t->commands.buffer, classification_program);
     const uint32_t outputs = (uint32_t)(bytes / 16);
-    vkCmdPushConstants(t->commands.buffer, t->program.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(outputs), &outputs);
+    vkCmdPushConstants(t->commands.buffer, t->programs.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(outputs), &outputs);
     vkCmdDispatch(t->commands.buffer, (outputs + 255u) / 256u, 1, 1);
-    const VkDeviceSize packed_bytes = (outputs + 3u) / 4u * sizeof(uint32_t);
-    if (finish_commands(t, &t->commands, t->queue, &t->buffers[2], packed_bytes, error, error_size)) return -1;
-    memcpy(output, t->buffers[2].host.mapped, bytes / 16);
+    if (finish_commands(t, &t->commands, t->queue, &t->classification_io, packed_bytes, error, error_size)) return -1;
+    memcpy(output, t->classification_io.host.mapped, bytes / 16);
     return 0;
 }
 
-// Try each tile on two useful submissions of comparable size. A transient stall
-// can only raise a measured time; retain the fastest observed time per KiB.
-enum { tile_options = 5, tile_rounds = 2 };
-typedef struct {
-    uint64_t fastest;
-    uint32_t calls, width;
-} TileTrial;
-static uint64_t monotonic_ns(void) {
-    struct timespec now;
-    return clock_gettime(CLOCK_MONOTONIC, &now) == 0
-        ? (uint64_t)now.tv_sec * 1000000000u + (uint64_t)now.tv_nsec : 0;
-}
-struct CountContext {
-    TileTrial tiles[32];
-    Buffer readback;
-    Program program;
-};
-typedef struct {
-    uint32_t bytes, kind, level, bins, layers, tile, odd, mask;
-    uint32_t initial, warmup;
-    uint32_t result_offset;
-} CountParameters;
-_Static_assert(sizeof(CountParameters) == 44, "count shader parameter layout");
-
 static void destroy_counts(Context *t) {
-    CountContext *c = t->counts;
-    if (!c) return;
-    destroy_program(t->device, &c->program);
-    destroy_buffer(t->device, &c->readback);
-    free(c);
-    t->counts = NULL;
+    destroy_program(t, counts_program);
+    destroy_buffer(t->device, &t->count_readback);
+    t->count_readback = (Buffer){0};
 }
 
+// The ABI appends one word for each pair of upper-level trits.
+static size_t mod3_result_words(size_t bytes, uint32_t layers) {
+    return layers * mod3_bins + (bytes >> (layers + 1u));
+}
 static VkDeviceSize count_readback_bytes(size_t capacity) {
-    return (2u * 262144u + 9u * 19683u + (capacity >> 10)) * sizeof(uint32_t);
+    return (mod3_result_words(capacity, 9) + dc7_bins) * sizeof(uint32_t);
 }
 static int create_counts(Context *t, char *error, size_t error_size) {
-    t->counts = calloc(1, sizeof(*t->counts));
-    if (!t->counts) { snprintf(error, error_size, "counter context allocation failed"); return -1; }
-    CountContext *c = t->counts;
     const VkDeviceSize bytes = count_readback_bytes(t->capacity);
-    if (create_buffer(t, &c->readback, bytes, error, error_size)) return -1;
-    VkDescriptorBufferInfo infos[2] = {
-        {.buffer = storage(&t->buffers[0]), .range = t->capacity + dc7_lookup_bytes},
-        {.buffer = storage(&c->readback), .range = bytes},
-    };
-    return create_program(t, &c->program, counts_spv, sizeof(counts_spv),
-        infos, 2, sizeof(CountParameters), error, error_size);
+    VkDescriptorBufferInfo infos[2] = {{.buffer = storage(&t->upload), .range = t->capacity + dc7_lookup_bytes}};
+    if (create_storage(t, &t->count_readback, bytes, &infos[1], error, error_size)) return -1;
+    return create_program(t, counts_program, infos, error, error_size);
 }
 
 // Balance large batches within the caller's X limit. Counters retain their
@@ -423,36 +450,35 @@ static int prepare_count(Context *t, const uint8_t *input, size_t bytes,
     const uint32_t *lookup, char *error, size_t error_size) {
     if (!bytes || bytes > t->capacity || bytes % 1024) { snprintf(error, error_size, "invalid counter input"); return -1; }
     if (!t->supports_counts) { snprintf(error, error_size, "counter capabilities unavailable"); return -1; }
-    if (!t->counts && create_counts(t, error, error_size)) { destroy_counts(t); return -1; }
+    if (!t->programs.pipelines[counts_program] && create_counts(t, error, error_size)) { destroy_counts(t); return -1; }
     // C8 and counters use one ordered service. Append the DC7 lookup after
     // this upload so a short input uses the same descriptor and flush.
-    Buffer *upload = &t->buffers[0];
+    Buffer *upload = &t->upload;
     memcpy(upload->host.mapped, input, bytes);
     if (lookup) memcpy((uint8_t *)upload->host.mapped + bytes, lookup, dc7_lookup_bytes);
     return 0;
 }
 static int begin_count(Context *t, size_t bytes, uint32_t clear_words, char *error, size_t error_size) {
-    CountContext *c = t->counts;
     if (begin_commands(t, &t->commands, error, error_size)) return -1;
     VkCommandBuffer command = t->commands.buffer;
-    if (upload(t, command, &t->buffers[0], bytes, error, error_size)) return -1;
-    vkCmdFillBuffer(command, storage(&c->readback), 0, (VkDeviceSize)clear_words * sizeof(uint32_t), 0);
+    if (upload(t, command, &t->upload, bytes, error, error_size)) return -1;
+    vkCmdFillBuffer(command, storage(&t->count_readback), 0, (VkDeviceSize)clear_words * sizeof(uint32_t), 0);
     transfers_to_compute(command);
-    vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, c->program.pipeline);
-    vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, c->program.layout, 0, 1, &c->program.set, 0, NULL);
+    bind_program(t, command, counts_program);
     return 0;
 }
 static void record_count(Context *t, CountParameters p, const uint32_t *initial, const uint32_t *warmup) {
-    for (p.level = 0; p.level < p.layers; ++p.level) {
-        p.initial = initial[p.level];
-        p.warmup = warmup[p.level];
-        const uint32_t samples = p.bytes >> p.level;
-        uint32_t tiles = (samples + p.tile - 1u) / p.tile;
-        const uint32_t handoff = !p.kind && !p.level ? p.bytes >> (p.layers + 1u) : 0;
-        if (tiles < handoff) tiles = handoff;
-        vkCmdPushConstants(t->commands.buffer, t->counts->program.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
-        dispatch_groups(t->commands.buffer, (tiles + 63u) / 64u, 65535u);
+    uint32_t groups = 0;
+    for (uint32_t level = 0; level < p.layers; ++level) {
+        p.initial[level] = initial[level];
+        p.warmup[level] = warmup[level];
+        const uint32_t samples = p.bytes >> level;
+        const uint32_t tiles = (samples + p.tile - 1u) / p.tile;
+        groups += (tiles + 63u) / 64u;
+        if (level + 1 < p.layers) p.group_end[level] = groups;
     }
+    vkCmdPushConstants(t->commands.buffer, t->programs.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(p), &p);
+    dispatch_groups(t->commands.buffer, groups, 65535u);
 }
 static int count(void *raw, uint32_t kind, const uint8_t *input, size_t bytes,
     const uint32_t *initial, const uint32_t *warmup, uint32_t odd, uint32_t mask,
@@ -461,14 +487,15 @@ static int count(void *raw, uint32_t kind, const uint8_t *input, size_t bytes,
     Context *t = raw;
     if (kind != 0 && kind != 2) { snprintf(error, error_size, "invalid counter kind"); return -1; }
     if (prepare_count(t, input, bytes, kind == 2 ? lookup : NULL, error, error_size)) return -1;
-    CountParameters p = {.bytes = (uint32_t)bytes, .kind = kind, .odd = odd, .mask = mask,
-        .bins = kind == 0 ? 19683 : 524288, .layers = kind == 0 ? mod3_layers : 1,
+    const uint32_t bins = kind == 0 ? mod3_bins : dc7_bins;
+    CountParameters p = {.bytes = (uint32_t)bytes, .odd = odd, .mask = mask,
+        .layers = kind == 0 ? mod3_layers : 1,
         .tile = kind == 2 ? 128 : 64};
-    if (begin_count(t, bytes + (kind ? dc7_lookup_bytes : 0), p.bins * p.layers, error, error_size)) return -1;
+    if (begin_count(t, bytes + (kind ? dc7_lookup_bytes : 0), bins * p.layers, error, error_size)) return -1;
     record_count(t, p, initial, warmup);
-    const VkDeviceSize words = p.bins * p.layers + (kind ? 0 : (p.bytes >> (p.layers + 1u)));
-    if (finish_commands(t, &t->commands, t->queue, &t->counts->readback, words * sizeof(uint32_t), error, error_size)) return -1;
-    *output = t->counts->readback.host.mapped;
+    const VkDeviceSize words = kind == 0 ? mod3_result_words(bytes, p.layers) : dc7_bins;
+    if (finish_commands(t, &t->commands, t->queue, &t->count_readback, words * sizeof(uint32_t), error, error_size)) return -1;
+    *output = t->count_readback.host.mapped;
     return 0;
 }
 
@@ -484,36 +511,18 @@ int pr_gpu_count_pair_v1(void *raw, const uint8_t *input, size_t bytes,
     const uint32_t **output, char *error, size_t error_size) {
     Context *t = raw;
     if (prepare_count(t, input, bytes, lookup, error, error_size)) return -1;
-    // Calls in one size class differ by less than a factor of two.
-    TileTrial *trial = &t->counts->tiles[31u - (unsigned)__builtin_clz((uint32_t)bytes)];
-    const int sampling = trial->calls < tile_options * tile_rounds;
-    const unsigned slot = (trial->calls + trial->calls / tile_options) % tile_options;
-    const uint32_t tile = sampling ? 8u << slot : trial->width;
-    const uint64_t start = sampling ? monotonic_ns() : 0;
-    CountParameters mod3 = {.bytes = (uint32_t)bytes, .bins = 19683, .layers = 9, .tile = tile};
-    CountParameters dc = {.bytes = (uint32_t)bytes, .kind = 2, .bins = 524288, .layers = 1,
+    const uint32_t tile = t->count_tile;
+    CountParameters mod3 = {.bytes = (uint32_t)bytes, .layers = 9, .tile = tile};
+    CountParameters dc = {.bytes = (uint32_t)bytes, .layers = 1,
         .tile = tile * 2, .odd = parameters->dc_odd, .mask = parameters->dc_mask,
-        .result_offset = 9u * 19683u + ((uint32_t)bytes >> 10)};
-    if (begin_count(t, bytes + dc7_lookup_bytes, dc.result_offset + dc.bins, error, error_size)) return -1;
+        .result_offset = (uint32_t)mod3_result_words(bytes, 9)};
+    const uint32_t words = dc.result_offset + dc7_bins;
+    if (begin_count(t, bytes + dc7_lookup_bytes, words, error, error_size)) return -1;
     record_count(t, mod3, parameters->initial, parameters->warmup);
     record_count(t, dc, &parameters->dc_initial, &parameters->dc_warmup);
-    if (finish_commands(t, &t->commands, t->queue, &t->counts->readback,
-        (dc.result_offset + dc.bins) * sizeof(uint32_t), error, error_size)) return -1;
-    if (sampling) {
-        const uint64_t end = monotonic_ns();
-        if (!start || end <= start) {
-            trial->width = 64;
-            trial->calls = tile_options * tile_rounds;
-        } else {
-            const uint64_t cost = (end - start) / (bytes / 1024);
-            if (!trial->calls || cost < trial->fastest) {
-                trial->width = tile;
-                trial->fastest = cost;
-            }
-            ++trial->calls;
-        }
-    }
-    *output = t->counts->readback.host.mapped;
+    if (finish_commands(t, &t->commands, t->queue, &t->count_readback,
+        words * sizeof(uint32_t), error, error_size)) return -1;
+    *output = t->count_readback.host.mapped;
     return 0;
 }
 // Version 11's original entry point reads only six Mod3 history words.
@@ -544,55 +553,42 @@ static uint32_t count_supported(Context *t, const VkPhysicalDeviceProperties *pr
 }
 
 // Independent FPF resources. The lease spans upload, completion and integer merge.
-struct FpfContext {
-    Buffer buffers[2]; // input with prior tail, histogram readback
-    Program program;
-    Commands commands;
-};
 enum { fpf_bins = 52u * 16384u, fpf_result_bytes = 2u * fpf_bins * sizeof(uint32_t) };
 static const uint32_t fpf_words_per_group = 128u * 8u;
 static void destroy_fpf(Context *t) {
-    FpfContext *f = t->fpf;
-    if (!f) return;
+    FpfContext *f = &t->fpf;
     destroy_commands(t->device, &f->commands);
-    destroy_program(t->device, &f->program);
+    destroy_program(t, fpf_program);
     for (unsigned i = 0; i < 2; ++i) destroy_buffer(t->device, &f->buffers[i]);
-    free(f);
-    t->fpf = NULL;
+    *f = (FpfContext){0};
 }
 static int create_fpf(Context *t, char *error, size_t error_size) {
-    t->fpf = calloc(1, sizeof(*t->fpf));
-    if (!t->fpf) { snprintf(error, error_size, "FPF context allocation failed"); return -1; }
-    FpfContext *f = t->fpf;
+    FpfContext *f = &t->fpf;
     const VkDeviceSize sizes[2] = {t->fpf_capacity + 8, fpf_result_bytes};
     VkDescriptorBufferInfo infos[2];
     for (unsigned i = 0; i < 2; ++i) {
-        if (create_buffer(t, &f->buffers[i], sizes[i], error, error_size)) return -1;
-        infos[i] = (VkDescriptorBufferInfo){.buffer = storage(&f->buffers[i]), .range = sizes[i]};
+        if (create_storage(t, &f->buffers[i], sizes[i], &infos[i], error, error_size)) return -1;
     }
-    if (create_program(t, &f->program, fpf_spv, sizeof(fpf_spv),
-        infos, 2, 2 * sizeof(uint32_t), error, error_size)) return -1;
-    if (create_commands(t, &f->commands, error, error_size)) return -1;
-    return 0;
+    if (create_program(t, fpf_program, infos, error, error_size)) return -1;
+    return create_commands(t, &f->commands, error, error_size);
 }
 static int fpf_count(Context *t, const uint8_t *input, size_t bytes, const uint8_t *tail,
     uint32_t started, char *error, size_t error_size) {
     if (!bytes || bytes > t->fpf_capacity || bytes % 1024) { snprintf(error, error_size, "invalid Vulkan FPF input"); return -1; }
-    if (!t->fpf && create_fpf(t, error, error_size)) { destroy_fpf(t); return -1; }
-    FpfContext *f = t->fpf;
-    memcpy(f->buffers[0].host.mapped, tail, 8);
-    memcpy((uint8_t *)f->buffers[0].host.mapped + 8, input, bytes);
+    if (!t->fpf.commands.fence && create_fpf(t, error, error_size)) { destroy_fpf(t); return -1; }
+    FpfContext *f = &t->fpf;
+    const size_t prefix = started ? 8u : 0u;
+    if (prefix) memcpy(f->buffers[0].host.mapped, tail, prefix);
+    memcpy((uint8_t *)f->buffers[0].host.mapped + prefix, input, bytes);
+    const size_t upload_bytes = prefix + bytes;
     if (begin_commands(t, &f->commands, error, error_size)) return -1;
-    if (upload(t, f->commands.buffer, &f->buffers[0], bytes + 8, error, error_size)) return -1;
+    if (upload(t, f->commands.buffer, &f->buffers[0], upload_bytes, error, error_size)) return -1;
     vkCmdFillBuffer(f->commands.buffer, storage(&f->buffers[1]), 0, VK_WHOLE_SIZE, 0);
     transfers_to_compute(f->commands.buffer);
-    // A continuing input can use its two-word tail from the preceding call.
-    const uint32_t first_word = started ? 0u : 2u;
-    const uint32_t words = (uint32_t)(bytes / sizeof(uint32_t)) - first_word;
-    const uint32_t parameters[2] = {first_word, words};
-    vkCmdBindDescriptorSets(f->commands.buffer, VK_PIPELINE_BIND_POINT_COMPUTE, f->program.layout, 0, 1, &f->program.set, 0, NULL);
-    vkCmdPushConstants(f->commands.buffer, f->program.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(parameters), parameters);
-    vkCmdBindPipeline(f->commands.buffer, VK_PIPELINE_BIND_POINT_COMPUTE, f->program.pipeline);
+    // The last two words provide lookahead, not window starts.
+    const uint32_t words = (uint32_t)((upload_bytes - 8) / sizeof(uint32_t));
+    bind_program(t, f->commands.buffer, fpf_program);
+    vkCmdPushConstants(f->commands.buffer, t->programs.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(words), &words);
     const uint32_t groups = (words + fpf_words_per_group - 1u) / fpf_words_per_group;
     dispatch_groups(f->commands.buffer, groups, t->max_groups_x);
     return finish_commands(t, &f->commands, t->fpf_queue, &f->buffers[1], fpf_result_bytes, error, error_size);
@@ -604,7 +600,7 @@ int pr_gpu_fpf_add_pair_v1(void *raw, const uint8_t *input, size_t bytes, const 
     pthread_mutex_lock(&t->fpf_mutex);
     const int status = fpf_count(t, input, bytes, tail, started, error, error_size);
     if (!status) {
-        const FpfContext *f = t->fpf;
+        const FpfContext *f = &t->fpf;
         const uint32_t *counts = f->buffers[1].host.mapped;
         for (uint32_t i = 0; i < fpf_bins; ++i) {
             const uint32_t aligned_count = counts[2u * i + 1u];

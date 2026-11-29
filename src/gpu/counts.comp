@@ -4,9 +4,8 @@ layout(local_size_x = 64) in;
 layout(binding=0, std430) readonly buffer Input { uint v[]; } raw;
 layout(binding=1, std430) buffer Output { uint v[]; } result;
 layout(push_constant, std430) uniform Parameters {
-    uint bytes, kind, level, bins, layers, tile, odd, mask;
-    uint initial, warmup;
-    uint result_offset;
+    uint bytes, layers, tile, odd, mask, result_offset;
+    uint initial[9], warmup[9], group_end[8];
 } p;
 uint byte_at(uint i) { return (raw.v[i >> 2u] >> ((i & 3u) * 8u)) & 255u; }
 // 256 and 65536 both equal one modulo three. Accumulating halfwords
@@ -22,41 +21,59 @@ uint trit_at(uint level, uint i) {
     }
     return sum % 3u;
 }
+// A pair of base-three digits is encoded as 3*a+b.
+uint fold_pair(uint pair) { return (pair / 3u + pair % 3u) % 3u; }
 void main() {
-    uint id = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * gl_NumWorkGroups.x * gl_WorkGroupSize.x;
-    if (p.kind == 0u && p.level == 0u && id < (p.bytes >> (p.layers + 1u))) {
-        uint a = trit_at(p.layers, id * 2u);
-        uint b = trit_at(p.layers, id * 2u + 1u);
-        result.v[p.result_offset + p.bins * p.layers + id] = a | (b << 16u);
+    // Each level owns an adjacent range of workgroups and writes disjoint bins.
+    // Padding in the final dispatch row is covered by the ordinary sample bound.
+    uint group = gl_WorkGroupID.x + gl_WorkGroupID.y * gl_NumWorkGroups.x;
+    uint level = 0u, group_start = 0u;
+    while (level + 1u < p.layers && group >= p.group_end[level]) {
+        group_start = p.group_end[level];
+        ++level;
     }
-    uint samples = p.bytes >> p.level;
+    uint id = (group - group_start) * gl_WorkGroupSize.x + gl_LocalInvocationIndex;
+    bool dc = p.layers == 1u;
+    uint bins = dc ? 524288u : 19683u;
+    uint samples = p.bytes >> level;
     uint start = id * p.tile;
     if (start >= samples) return;
     const uint history = 8u;
     uint begin = start == 0u ? 0u : start - history;
-    uint index = start == 0u ? p.initial : 0u;
+    uint index = start == 0u ? p.initial[level] : 0u;
     uint end = min(start + p.tile, samples);
     // Cache eight bin counts per invocation. Hash the whole bin so the high DC7
     // parity bit also influences the slot. A collision flushes the old count.
-    uint last[8] = uint[](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
-    uint amount[8] = uint[](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
-    uint base = p.result_offset + p.level * p.bins;
+    // One entry holds the bin and its pending count. Even a DC7 tile
+    // has at most 256 samples, so nine low bits suffice.
+    uint pending[8] = uint[](0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u);
+    uint base = p.result_offset + level * bins;
     for (uint i = begin; i < end; ++i) {
-        uint value = p.kind == 2u ? byte_at(i) : trit_at(p.level, i);
-        if (p.kind == 2u) index = ((index & p.mask) << 1u) | raw.v[(p.bytes >> 2u) + value];
+        uint value = dc ? byte_at(i) : trit_at(level, i);
+        if (dc) index = ((index & p.mask) << 1u) | raw.v[(p.bytes >> 2u) + value];
         else index = (index * 3u + value) % 19683u;
-        if (i >= start && i >= p.warmup) {
+        // Four consecutive trits in the last GPU level already occupy
+        // the low four digits of the rolling index. Fold them into the
+        // two CPU handoff trits without reading the original bytes again.
+        if (!dc && level + 1u == p.layers && i >= start && (i & 3u) == 3u) {
+            uint older = (index / 9u) % 9u, newer = index % 9u;
+            result.v[base + bins + i / 4u] = fold_pair(older) | (fold_pair(newer) << 16u);
+        }
+        if (i >= start && i >= p.warmup[level]) {
             uint bin = index;
-            if (p.kind == 2u) bin += ((p.odd + i) & 1u) * (p.bins / 2u);
+            if (dc) bin += ((p.odd + i) & 1u) * (bins / 2u);
             uint lane = (bin * 2654435761u) >> 29u;
-            if (bin != last[lane]) {
-                if (amount[lane] != 0u) atomicAdd(result.v[base + last[lane]], amount[lane]);
-                last[lane] = bin;
-                amount[lane] = 0u;
+            uint entry = pending[lane];
+            if ((entry >> 9u) != bin) {
+                uint hits = entry & 511u;
+                if (hits != 0u) atomicAdd(result.v[base + (entry >> 9u)], hits);
+                entry = bin << 9u;
             }
-            ++amount[lane];
+            pending[lane] = entry + 1u;
         }
     }
-    for (uint lane = 0u; lane < 8u; ++lane)
-        if (amount[lane] != 0u) atomicAdd(result.v[base + last[lane]], amount[lane]);
+    for (uint lane = 0u; lane < 8u; ++lane) {
+        uint entry = pending[lane];
+        if ((entry & 511u) != 0u) atomicAdd(result.v[base + (entry >> 9u)], entry & 511u);
+    }
 }
