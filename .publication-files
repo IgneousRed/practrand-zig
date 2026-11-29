@@ -120,6 +120,7 @@ docs/upstream-bugs/UB070-ranrot-zero-rotation.md
 docs/upstream-bugs/UB071-sfc-alt8-invalid-rotation.md
 flake.lock
 flake.nix
+nix-project-dev.lock.json
 nix/dependency-check.nix
 nix/environment.nix
 nix/llvm23/README.md
