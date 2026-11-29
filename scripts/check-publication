@@ -19,9 +19,17 @@ review() {
     local_ref=$1
     oid=$2
     remote_ref=$3
-    [ "$local_ref" = refs/heads/main ] && [ "$remote_ref" = refs/heads/main ] ||
-        fail 'only the explicitly reviewed main-to-main ref is publishable; no mirror, backup or application refs'
     [ "$oid" != 0000000000000000000000000000000000000000 ] || fail 'ref deletion needs a separate decision'
+    if [ "$local_ref" = refs/heads/main ] && [ "$remote_ref" = refs/heads/main ]; then
+        :
+    elif [ "$mode" = public ] && [ "$local_ref" = "$remote_ref" ] &&
+        printf '%s\n' "$local_ref" | grep -Eq '^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$'; then
+        [ "$(git cat-file -t "$oid")" = tag ] || fail 'release tags must be annotated'
+        [ "$(git rev-parse "$oid^{}")" = "$(git rev-parse refs/heads/main)" ] ||
+            fail 'a new release tag must identify current main'
+    else
+        fail 'only reviewed main-to-main and public release tags are publishable; no mirror, backup or application refs'
+    fi
     git --no-replace-objects rev-list "$oid" >> "$temporary/commits"
 }
 if [ "${1:-}" = --stdin ]; then

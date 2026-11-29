@@ -1,15 +1,13 @@
-{ pkgs, toolchainSource, nixpkgsRev, withVulkan ? false }:
+{ pkgs, toolchain ? null, nixpkgsRev, sharedRevision, withVulkan ? false }:
 let
   inherit (pkgs) lib;
   zig = pkgs.zig_0_17;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
-  toolchain = if darwin then import (toolchainSource + "/nix/llvm23/llvm23-toolchain.nix") { inherit pkgs; } else null;
   python = if darwin then toolchain.python else pkgs.python315;
   git = if darwin then toolchain.git else pkgs.git;
+  # Keep the shared latest-library Curl; catalog Git owns its separate helper ABI.
   curl = if darwin then toolchain.dependencies.curl else pkgs.curl;
-  bash = if darwin then pkgs.bash.override {
-    readline = toolchain.dependencies.readline;
-  } else pkgs.bash;
+  bash = pkgs.bash;
   native = if darwin then toolchain.llvmPackages else pkgs.llvmPackages_23;
   appleSdk = if darwin then toolchain.sdk else null;
   vulkan = if darwin then pkgs.callPackage ./lunarg-sdk.nix { } else
@@ -49,6 +47,11 @@ let
       ++ lib.optionals (darwin && !withVulkan) [ "DYLD_LIBRARY_PATH" ];
   });
   dependencies = [{
+    name = "nix-deps";
+    current = sharedRevision;
+    kind = "github-release";
+    repository = "IgneousRed/nix-deps";
+  } {
     name = "nixpkgs";
     current = nixpkgsRev;
     kind = "github-revision";
@@ -83,9 +86,19 @@ assert lib.assertMsg (zig.version == "0.17.1") "practrand-zig requires its appro
   versions = {
     zig = zig.version;
     python = python.version;
+    git = git.version;
+    curl = curl.version;
+    bash = bash.version;
+    coreutils = pkgs.coreutils.version;
     clang = native.clang.version;
     binutils = native.clang.bintools.version;
   } // lib.optionalAttrs withVulkan { vulkan-sdk = vulkan.version; }
+    // lib.optionalAttrs (withVulkan && !darwin) {
+    vulkan-headers = pkgs.vulkan-headers.version;
+    vulkan-loader = pkgs.vulkan-loader.version;
+    shaderc = pkgs.shaderc.version;
+    spirv-tools = pkgs.spirv-tools.version;
+  }
     // lib.optionalAttrs darwin {
     apple-sdk = appleSdk.version;
   };

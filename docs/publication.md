@@ -29,9 +29,11 @@ of modified content and dependencies.
 scripts/dev scripts/check-publication main
 ```
 
-The pre-push hook permits only explicit `refs/heads/main` to
-`refs/heads/main`. Mirror pushes, backups, application-owned refs, tags and other
-branches are not implicitly approved. A shallow clone cannot establish complete
+The pre-push hook permits explicit `refs/heads/main` to `refs/heads/main`.
+For an authorized public release, it also permits an annotated
+`refs/tags/vMAJOR.MINOR.PATCH` pushed to the identical tag name, identifying
+current `main`. Private tags, mirror pushes, backups, application-owned refs and
+other branches are rejected. The guard does not itself authorize a release. A shallow clone cannot establish complete
 ancestry and is rejected. Enable the hooks after a normal clone with
 `git config core.hooksPath .githooks`.
 

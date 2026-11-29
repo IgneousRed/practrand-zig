@@ -100,6 +100,21 @@ class Publication(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
         self.assertEqual(self.check(f'refs/heads/main {oid} refs/heads/main {"0" * 40}\n').returncode, 0)
 
+    def test_release_accepts_only_annotated_public_version_tag_at_current_main(self):
+        self.git('tag', '-a', 'v0.2.1', '-m', 'Synthetic release')
+        oid = self.git('rev-parse', 'refs/tags/v0.2.1').decode().strip()
+        line = f'refs/tags/v0.2.1 {oid} refs/tags/v0.2.1 {"0" * 40}\n'
+        self.assertEqual(self.check(line).returncode, 0)
+        self.git('tag', 'v0.2.2')
+        light = self.git('rev-parse', 'refs/tags/v0.2.2').decode().strip()
+        self.assertIn('annotated', self.check(
+            f'refs/tags/v0.2.2 {light} refs/tags/v0.2.2 {"0" * 40}\n').stderr)
+        (self.root / 'README.md').write_text('Next synthetic main\n')
+        self.commit()
+        self.assertIn('current main', self.check(line).stderr)
+        (self.root / '.publication-mode').write_text('private\n')
+        self.assertNotEqual(self.check(line).returncode, 0)
+
     def test_symlink_does_not_smuggle_external_material(self):
         (self.root / 'README.md').unlink()
         (self.root / 'README.md').symlink_to('../synthetic-external')

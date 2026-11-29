@@ -2,24 +2,32 @@
 
 Run commands from the repository root inside `./scripts/dev bash`. Zig, Python,
 Clang and SDK inputs come from the locked Nix environment, not host installations.
-On Apple Silicon, the [native tool bundle](https://github.com/IgneousRed/odin-lint/blob/6cca8868fa34b8ddd291e358ae640571a60c80e4/nix/llvm23/README.md) supplies
+On Apple Silicon, the [native tool bundle](https://github.com/IgneousRed/nix-deps/blob/9c5fa45ce0e713b14e0b8bcde6bec9c666f67478/nix/llvm23/README.md) supplies
 LLVM/Clang 23.1.6 and rebuilt Python 3.15.2, requiring macOS 26 or later.
-The shared native bundle pins Git 2.56.1 and Perl 5.44.0, and supplies the same
-rebuilt Python for Git helpers. Its shared library recipes update compression,
+The shared root selects the binary-cached catalog Git 2.56.1, including its
+Python 3.14.10/Perl 5.42.3 helper runtimes. This approved separate helper cohort
+avoids source compiler/Rust builds; the application tools use shared Python
+3.15.2, while native recipes retain Perl 5.44.0. The shared library recipes update
+compression,
 TLS-adjacent and other support dependencies without replacing their provider roles.
-Bash retains its catalog source and features while sharing Readline 8.3 patch 6.
-Its verified compiler context uses SDK 14.4 headers and SDK 27 C++ link stubs.
+Bash uses the shared catalog package. Curl retains the shared native package
+with its updated support libraries; Git's separate catalog Curl helper cohort is
+not substituted for it. Their CLI contracts are checked separately from the
+compiler/Python ABI.
+The native compiler context uses SDK 14.4 headers and SDK 27 C++ link stubs.
 The environment passes that same stub directory to Zig's Metal build.
-The Linux recipe retains the shared catalog's Clang/LLVM 23.1.3 and Python 3.15.2.
+The Linux recipe selects the shared catalog's Clang/LLVM 23.1.5 and Python 3.15.2.
+It preserves this consumer's LLVM 23 boundary rather than substituting the shared
+Odin toolchain's Linux LLVM 22. ARM Linux retains the same catalog through its
+legacy package set because the shared root exports only Darwin and x86 Linux.
 Its package graph has been evaluated, but native Linux runtime and numerical
 validation remain outstanding; it is not certified as the latest compatible
 Linux toolchain. Zig retains its own pinned backend; upgrading Clang does not
 replace that embedded toolchain.
 The selected Zig binary still retains older LLD, libc++ and compiler-rt runtime
 packages. They remain dependencies of Zig, separate from the native compiler and
-rebuilt Python closures. The refreshed Git/Python bundle uses the same
-published native recipes and realized outputs as compatible consumers. Bootstrap
-compiler and SDK support inputs have separate roles; they are not substitutes
+rebuilt Python closures. Git/Python use the same published shared root and exact
+derivations as compatible consumers. Bootstrap compiler and SDK support inputs have separate roles; they are not substitutes
 for Zig's runtime backend. Historical captures keep their recorded environments.
 Check dependency updates before every commit with `scripts/check-deps`; report
 new versions without changing locks implicitly. An unavailable update source
@@ -46,15 +54,15 @@ populated checkout: they can copy ignored captures and environments into the sto
 
 ## Launcher maintenance
 
-`nix-project-dev.lock.json` records the source revision, version and SHA-256 of
-`scripts/dev` and `scripts/environment-exec.py`. The ordinary test suite checks
+The `nix-deps` source owner maintains the launcher under its existing
+`nix-project-dev` logical name. `nix-project-dev.lock.json` records the source
+revision, version and SHA-256 of `scripts/dev` and `scripts/environment-exec.py`. The ordinary test suite checks
 those bytes and executable modes offline, including from Git-free source exports.
 Activation does not read the provenance lock or require the upstream checkout.
 
-Prepare updates with the reviewed `nix-project-dev` source owner's
+Prepare updates with the reviewed `nix-deps` source owner's
 `scripts/sync update PROJECT --revision FULL_COMMIT --output NEW_REVIEW_WORKTREE`,
-then review
-and integrate locally through the normal checks. Do not hand-edit the vendored
+then review and integrate locally through the normal checks. Do not hand-edit the vendored
 launchers or change the lock without reviewing the selected source revision.
 Common launcher/executor fixtures are maintained by that source owner; this
 repository retains its privacy/staging, optional-profile stdin, drift-rejection

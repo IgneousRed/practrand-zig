@@ -3,7 +3,7 @@
 layout(local_size_x = 128) in;
 layout(binding=0, std430) readonly buffer Input { uint v[]; } input_words;
 layout(binding=1, std430) buffer Output { uint v[]; } result;
-layout(push_constant, std430) uniform Parameters { uint first_word, words; } p;
+layout(push_constant, std430) uniform Parameters { uint words; } p;
 uint bin_for(uint low, uint high) {
     uint zeros = low != 0u ? uint(findLSB(low)) : (high != 0u ? 32u + uint(findLSB(high)) : 64u);
     uint exponent = min(zeros, 51u);
@@ -19,7 +19,7 @@ void main() {
     const uint width = 8u;
     uint first = id * width;
     if (first >= p.words) return;
-    uint word = p.first_word + first, count = min(width, p.words - first);
+    uint word = first, count = min(width, p.words - first);
     for (uint i = 0u; i < count;) {
         uint a = input_words.v[word + i], b = input_words.v[word + i + 1u], c = input_words.v[word + i + 2u];
         uint increment = 1u, phases = 8u;

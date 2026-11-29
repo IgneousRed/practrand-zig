@@ -150,20 +150,31 @@ and remaining bits are published only after a successful GPU classification.
 See [the consumption departure](departures-from-upstream.md#d018--c8-uses-every-arbee-output-bit).
 All tests, folds, rows and numerical validation remain.
 
-C8 input/tie/output and CPU tie staging reserve about 21 MiB. Counter scratch is
-lazy, shared and bounded; the current performance record lists the
-selected payload budget. The earlier study records historical
-resident-memory observations. These
-capacities exclude driver allocation/alignment and statistical storage. Mapped
-noncoherent uploads and readback are explicitly flushed/invalidated. Vulkan
-uses 32-bit shader arithmetic and atomics; native Metal FPF uses `ulong` windows.
+Vulkan uses 32-bit shader arithmetic and atomics; native Metal FPF uses
+`ulong` windows. Counter scratch is allocated on first use and shared across
+streams.
 Metal shares the service input buffer between classification and counters. At
 16 MiB counter capacity its byte intermediates reduce nominal counter scratch
-from the preceding 66 MiB to 30 MiB. On Vulkan, classification and counters share the upload buffer. DC7
-appends its 1 KiB lookup after the current input. The Mod3 shader reads the
-original bytes at every level and writes the packed upper-level handoff directly.
-One additional 2.74 MiB buffer holds both histograms and the handoff. Eight
-per-invocation counters combine repeated bins before global atomic additions.
+from the preceding 66 MiB to 30 MiB.
+
+Vulkan classification and counters share the input upload. The C8 buffer and
+pipeline are created on the first classification, so an Expanded run that
+keeps C8 on the CPU needs neither. For C8, each invocation reads four bytes of
+tie bits and replaces them with four result bytes in the same word. No other
+invocation reads or writes that word.
+All three kernels therefore use two storage-buffer bindings. They share one
+descriptor pool and pipeline layout, but each uses its own descriptor set.
+The two service threads do not update the same set.
+
+A paired counter submission records two dispatches: one for all nine Mod3
+levels and one for DC7. Each Mod3 level has its own range of workgroups and
+histogram bins. The ranges and initial histories fit in 128 bytes of push
+constants. The last level folds the four newest trits of its rolling index
+into two CPU handoff trits, without rereading the input. DC7 reads its 1 KiB
+lookup after the uploaded bytes. One 2.74 MiB buffer holds both histograms and
+the handoff at the default capacity. Each invocation keeps eight pending
+bin/count pairs before issuing global atomic additions. Each pair fits in one
+32-bit word: even the largest DC7 tile contributes at most 256 samples.
 
 Metal keeps its 64 MiB FPF limit and eight histogram replicas. Vulkan advertises
 its FPF input capacity through the same optional ABI. With a 16 MiB counter
@@ -175,21 +186,20 @@ histograms before releasing its lease. Older libraries continue FPF/16 on CPU.
 
 Vulkan binds mapped device-local memory directly. When the mapped memory is on
 another heap, the backend allocates a shader buffer and records the upload or
-readback copy in the same command buffer. Six buffers on the M2 request
-60.24 MiB at the default capacity; the CPU tie staging adds 2 MiB. These
-figures exclude statistical storage, driver internals and allocation padding.
+readback copy in the same command buffer. At the default capacity, Expanded
+uses four Vulkan buffers on the M2: a shared upload, a counter readback, and
+an FPF upload and readback. They request 57.24 MiB in total. A caller that
+also uses GPU C8 adds one 1 MiB buffer. The separate CPU tie staging reserves
+2 MiB. These figures exclude statistical storage, driver internals and
+allocation padding.
 Mapped noncoherent ranges are flushed before submission and invalidated after
 fence completion. The upload follows Vulkan's queue-submission memory guarantee.
 [Khronos synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
 
-For paired Vulkan histograms, the service tries Mod3 tiles of 8, 16, 32, 64 and
-128 samples per invocation. DC7 uses twice the selected width. It rotates through
-the five choices twice on real submissions, groups uploads by their base-two
-size and compares completion time per KiB. After those ten calls, the width of
-the fastest observation stays in use for that size class. Calibration counts
-every input once and keeps its observations in the running process. The
-32 GiB SFC32 comparison records the timings
-and structured-input checks.
+For paired Vulkan histograms, the Mod3 tile contains half the device's
+reported Vulkan subgroup size, clamped to 8–128 samples per invocation. DC7
+uses twice that width. The backend queries the subgroup size at setup and
+does not benchmark or cache a preferred width.
 
 ## Verification
 
@@ -212,7 +222,8 @@ progress, failure joining, reuse, and teardown without requiring a GPU.
 The counter checks compare every bin and rolling/warmup/phase/history field
 through mixed CPU/GPU calls and forced internal splits, including seeded totals
 above 2^32. Native checks exercise both nine-level and legacy six-level Mod3
-entry points, including random, zero, all-one and repeating-byte input. A
+entry points, including every four-trit combination in the packed handoff and
+random, zero, all-one and repeating-byte input. A
 complete-state oracle preserves two original 128 MiB calls.
 Paired-counter checks additionally change bytes at a reused address, seed high
 existing totals, split across capacity, and enter with an odd DC7 CPU history.

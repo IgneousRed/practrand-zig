@@ -786,6 +786,8 @@ and state checks; the original-versus-rewrite file-position gap above remains.
 alongside the CPU pool. The current Vulkan backend also counts FPF/16 in the
 same pass; older libraries retain the CPU FPF/16 path. Both current backends keep
 C8 on the CPU pool, while older Vulkan libraries without FPF support use GPU C8.
+Vulkan allocates its C8 buffer and creates its pipeline only if a caller requests
+GPU classification.
 Native Metal is preferred on macOS and builds with `-Dmetal=true` without a
 Vulkan SDK. Vulkan is an explicit `-Dvulkan=true` option. The former
 `-Dmetal-fpf=true` and library path remain compatibility aliases.
