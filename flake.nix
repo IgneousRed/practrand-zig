@@ -1,17 +1,23 @@
 {
   description = "Locked development tools for practrand-zig";
 
+  inputs.toolchainSource = {
+    url = "github:IgneousRed/odin-lint/6cca8868fa34b8ddd291e358ae640571a60c80e4";
+    flake = false;
+  };
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/619c39f6eac5d1ed6b8f073a9414baf7034b2356";
 
-  outputs = { nixpkgs, ... }:
+  outputs = { nixpkgs, toolchainSource, ... }:
     let
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forSystems = nixpkgs.lib.genAttrs systems;
       environments = forSystems (system: import ./nix/environment.nix {
+        inherit toolchainSource;
         pkgs = import nixpkgs { inherit system; };
         nixpkgsRev = nixpkgs.rev;
       });
       vulkanEnvironments = forSystems (system: import ./nix/environment.nix {
+        inherit toolchainSource;
         pkgs = import nixpkgs { inherit system; };
         nixpkgsRev = nixpkgs.rev;
         withVulkan = true;

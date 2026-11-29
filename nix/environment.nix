@@ -1,9 +1,9 @@
-{ pkgs, nixpkgsRev, withVulkan ? false }:
+{ pkgs, toolchainSource, nixpkgsRev, withVulkan ? false }:
 let
   inherit (pkgs) lib;
   zig = pkgs.zig_0_17;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
-  toolchain = if darwin then import ./llvm23/llvm23-toolchain.nix { inherit pkgs; } else null;
+  toolchain = if darwin then import (toolchainSource + "/nix/llvm23/llvm23-toolchain.nix") { inherit pkgs; } else null;
   python = if darwin then toolchain.python else pkgs.python315;
   git = if darwin then toolchain.git else pkgs.git;
   curl = if darwin then toolchain.dependencies.curl else pkgs.curl;

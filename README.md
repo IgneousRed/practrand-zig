@@ -18,9 +18,9 @@ see [seed testing](docs/seed-testing.md). The original `-ttep` entropy-pooling
 target is available with its setup checks and documented upstream limitations;
 see [entropy testing](docs/entropy-testing.md).
 
-The current platform scope is 64-bit little-endian macOS and Linux. Native
-validation has been on ARM64 macOS; Linux runtime behavior remains unvalidated.
-Testing other operating systems and architectures is planned after GitHub publication.
+Native execution has been verified on ARM64 macOS. The code also targets
+64-bit little-endian Linux; native Linux testing remains to be done.
+Additional operating-system and architecture validation remains outstanding.
 Small floating-point differences can occur across architectures. Reference
 comparisons require matching displayed results with documented corrections;
 binary numerical identity is not promised. Expanded FPF/64 intentionally fixes an upstream checkpoint-dependent
@@ -33,10 +33,10 @@ Read the [compatibility departures](docs/departures-from-upstream.md) and
 
 Install [Nix](https://nixos.org/download/) once; the launcher enables flakes for
 its commands. Project compiler and dependency versions are locked by `flake.lock` and `nix/`; builds
-never select Homebrew tools or update locks implicitly. Enter the environment:
+never select Homebrew tools or update locks implicitly. Enter the environment (or pass a command to run it directly):
 
 ```sh
-./scripts/dev bash
+./scripts/dev
 ```
 
 Run the commands below inside that shell. The launcher works from Git checkouts
@@ -52,7 +52,7 @@ The executable includes statistical kernels and calibration data. PractRand
 acquisition recipes and original fixtures are tracked; no sibling checkout, Python package
 installation or prior cache is required. Required upstream source is acquired lazily into the immutable `.vendor/PractRand` view; see [reference provenance](docs/reference-source.md). Native OS/GPU APIs and the locked SDK
 requirements are described in the [GPU guide](docs/gpu.md#build-and-run).
-Nix environments cover ARM64 macOS and 64-bit little-endian Linux.
+Use the Nix environment on ARM64 macOS. The Linux recipes have only been evaluated.
 The native LLVM bundle requires macOS 26 or later. The shared
 nixpkgs revision has no native Intel-macOS environment. Application cross-targets
 are retained; Linux runtime and additional GPU devices still require validation.

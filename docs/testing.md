@@ -2,7 +2,7 @@
 
 Run commands from the repository root inside `./scripts/dev bash`. Zig, Python,
 Clang and SDK inputs come from the locked Nix environment, not host installations.
-On Apple Silicon, the [native tool bundle](../nix/llvm23/README.md) supplies
+On Apple Silicon, the [native tool bundle](https://github.com/IgneousRed/odin-lint/blob/6cca8868fa34b8ddd291e358ae640571a60c80e4/nix/llvm23/README.md) supplies
 LLVM/Clang 23.1.6 and rebuilt Python 3.15.2, requiring macOS 26 or later.
 The shared native bundle pins Git 2.56.1 and Perl 5.44.0, and supplies the same
 rebuilt Python for Git helpers. Its shared library recipes update compression,
