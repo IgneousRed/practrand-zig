@@ -44,6 +44,22 @@ declared-input staging:
 Select the supported host attribute needed. Avoid direct flake references to a
 populated checkout: they can copy ignored captures and environments into the store.
 
+## Launcher maintenance
+
+`nix-project-dev.lock.json` records the source revision, version and SHA-256 of
+`scripts/dev` and `scripts/environment-exec.py`. The ordinary test suite checks
+those bytes and executable modes offline, including from Git-free source exports.
+Activation does not read the provenance lock or require the upstream checkout.
+
+Prepare updates with the reviewed `nix-project-dev` source owner's
+`scripts/sync update PROJECT --revision FULL_COMMIT --output NEW_REVIEW_WORKTREE`,
+then review
+and integrate locally through the normal checks. Do not hand-edit the vendored
+launchers or change the lock without reviewing the selected source revision.
+Common launcher/executor fixtures are maintained by that source owner; this
+repository retains its privacy/staging, optional-profile stdin, drift-rejection
+and new-capture environment-retention contracts in `scripts/test-dev.py`.
+
 ## Run-specific build caches
 
 Use `python3 -B tools/zig_run.py` in place of `zig` for the build/test commands
