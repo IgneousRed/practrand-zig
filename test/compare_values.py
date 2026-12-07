@@ -19,20 +19,32 @@ parser.add_argument('reference', type=Path)
 parser.add_argument('rewrite', type=Path)
 args = parser.parse_args()
 def rows(path):
-    parsed = [line.split('\t') for line in path.read_text().splitlines()]
-    if any(len(row) != 5 for row in parsed):
-        parser.error(f'{path}: expected five tab-separated columns per row')
-    return [row for row in parsed if not row[1].startswith(tuple(args.exclude_prefix))]
+    parsed = []
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        row = line.split('\t')
+        if len(row) != 5:
+            parser.error(f'{path}:{number}: expected five tab-separated columns per row')
+        if not row[1].startswith(tuple(args.exclude_prefix)):
+            parsed.append((number, row))
+    return parsed
+
+
+def value(text, path, line, column):
+    try:
+        return float(text)
+    except ValueError:
+        parser.error(f'{path}:{line}: column {column}: expected a number, got {text!r}')
 
 a, b = map(rows, (args.reference, args.rewrite))
 if not a or len(a) != len(b):
     parser.error(f'nonempty captures must have equal row counts: {len(a)} versus {len(b)}')
 worst = [0.0, 0.0, 0.0]
-for x, y in zip(a, b):
+for (reference_line, x), (rewrite_line, y) in zip(a, b):
     if x[:2] != y[:2]:
         parser.error(f'checkpoint/name mismatch: {x[:2]} versus {y[:2]}')
     for i, tolerance in enumerate(ABSOLUTE_TOLERANCES):
-        reference, rewrite = float(x[i + 2]), float(y[i + 2])
+        reference = value(x[i + 2], args.reference, reference_line, i + 3)
+        rewrite = value(y[i + 2], args.rewrite, rewrite_line, i + 3)
         if not math.isfinite(reference) or not math.isfinite(rewrite):
             if not (args.nonfinite and ((math.isnan(reference) and math.isnan(rewrite))
                                         or reference == rewrite)):

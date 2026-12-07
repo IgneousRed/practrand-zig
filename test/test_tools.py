@@ -13,10 +13,31 @@ from job_runtime import retain_environment, snapshot
 from upstream_data import integer
 import benchmark_optimizations as benchmark
 import vulkan_run
+import zig_run
 from acquire_reference import ensure
 
 
 class Tools(unittest.TestCase):
+    def test_zig_runner_keeps_build_options_before_runtime_separator(self):
+        for prefix in ([], ['--prefix', '/chosen/install']):
+            with self.subTest(prefix=prefix), \
+                    patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': '/recorded/environment',
+                                            'PRACTRAND_ZIG_VERSION': 'locked'}), \
+                    patch.object(sys, 'argv', ['zig_run.py', 'build', 'run', *prefix,
+                                              '--', '--prefix', 'program-value']), \
+                    patch('zig_run.subprocess.check_output', return_value='locked\n'), \
+                    patch('zig_run.subprocess.run') as run:
+                run.return_value.returncode = 7
+                self.assertEqual(zig_run.main(), 7)
+                command = run.call_args.args[0]
+                boundary = command.index('--')
+                self.assertEqual(command[boundary + 1:], ['--prefix', 'program-value'])
+                cache = Path(command[command.index('--cache-dir') + 1])
+                self.assertLess(command.index('--cache-dir'), boundary)
+                self.assertEqual(command[command.index('--prefix') + 1],
+                                 '/chosen/install' if prefix else str(zig_run.ROOT / '.work/install'))
+                self.assertFalse(cache.parent.exists())
+
     def test_reference_view_is_pinned_rooted_and_reuses_the_declared_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

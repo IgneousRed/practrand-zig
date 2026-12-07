@@ -15,13 +15,15 @@ def normalize(text, last_exponent=None):
             if lines and lines[-1].startswith('rng='):
                 lines.pop()
             break
-        if 'using PractRand' in line or 'FPF/64:' in line:
+        if 'using PractRand' in line:
             continue
-        if '), time= ' in line:
+        if checkpoint and '), time= ' in line:
             line = line.split('), time= ')[0] + ')'
         result = RESULT.match(line)
         if result:
-            if '[C8]' in line:
+            if 'FPF/64:' in result[1]:
+                continue
+            if '[C8]' in result[1]:
                 line = line[:result.end(1)]
             rows.append((result[1], line.rstrip()))
             continue
