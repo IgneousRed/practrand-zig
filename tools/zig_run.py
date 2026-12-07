@@ -23,10 +23,14 @@ def main():
         sys.exit('Zig does not match the locked development environment')
     (ROOT / '.work').mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='zig-run-', dir=ROOT / '.work') as directory:
-        command = ['zig', *arguments, '--cache-dir', str(Path(directory) / 'zig-cache')]
+        # Build arguments after -- belong to the launched program, not Zig.
+        boundary = arguments.index('--') if '--' in arguments else len(arguments)
+        build_arguments, runtime_arguments = arguments[:boundary], arguments[boundary:]
+        command = ['zig', *build_arguments, '--cache-dir', str(Path(directory) / 'zig-cache')]
         if arguments and arguments[0] == 'build' and not any(
-                value in ('-p', '--prefix') or value.startswith('--prefix=') for value in arguments):
+                value in ('-p', '--prefix') or value.startswith('--prefix=') for value in build_arguments):
             command.extend(['--prefix', str(ROOT / '.work/install')])
+        command.extend(runtime_arguments)
         return subprocess.run(command, cwd=ROOT).returncode
 
 

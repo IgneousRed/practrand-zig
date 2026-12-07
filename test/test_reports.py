@@ -1,5 +1,9 @@
 """These tests parse saved text; they never execute a statistical battery."""
 import unittest
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 
 from reports import checkpoints, normalize
 
@@ -20,6 +24,13 @@ class Reports(unittest.TestCase):
 
     def test_other_result_differences_remain_visible(self):
         self.assertNotEqual(normalize('  DC7 R=+1'), normalize('  DC7 R=+2'))
+
+    def test_exclusions_do_not_hide_diagnostics(self):
+        for diagnostic in ('error: FPF/64: failed', 'error: invalid value), time= 1'):
+            with self.subTest(diagnostic=diagnostic):
+                self.assertEqual(normalize(diagnostic), [diagnostic])
+        row = '  DC7 R=+1 diagnostic [C8]'
+        self.assertEqual(normalize(row), [row])
 
     def test_extreme_rows_sort_and_random_classification_keeps_only_names(self):
         rows = ['  Z R>+99999  p = 0', '  A R<-99999  p = 1',
@@ -50,6 +61,28 @@ class Reports(unittest.TestCase):
         later = 'rng=RNG_stdin8, seed=0\nlength= 512 megabytes (2^29 bytes), time= 2 seconds\nerror: later failure\n'
         self.assertEqual(normalize(prefix + later, 28), normalize(prefix))
         self.assertNotEqual(normalize(prefix + later), normalize(prefix))
+
+    def test_malformed_numeric_cell_identifies_original_capture_location(self):
+        Path('.work').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir='.work') as directory:
+            reference, rewrite = (Path(directory) / name for name in ('reference.tsv', 'rewrite.tsv'))
+            excluded = '1\tExcluded\t0\t0\t1\n'
+            valid = '1\tBirthday\t2\t3\t0.5\n'
+            for path in (reference, rewrite):
+                for column in range(3, 6):
+                    with self.subTest(path=path, column=column):
+                        reference.write_text(excluded + valid)
+                        rewrite.write_text(excluded + valid)
+                        cells = valid.rstrip().split('\t')
+                        cells[column - 1] = 'not-a-number'
+                        path.write_text(excluded + '\t'.join(cells) + '\n')
+                        result = subprocess.run(
+                            [sys.executable, '-O', '-B', 'test/compare_values.py',
+                             '--exclude-prefix', 'Excluded', str(reference), str(rewrite)],
+                            capture_output=True, text=True, timeout=10)
+                        self.assertEqual(result.returncode, 2)
+                        self.assertIn(f'{path}:2: column {column}: expected a number', result.stderr)
+                        self.assertNotIn('Traceback', result.stderr)
 
 
 if __name__ == '__main__':
