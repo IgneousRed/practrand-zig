@@ -1,8 +1,6 @@
-/.work/
-AGENTS.md
 /.private/
 /.local/
-/.vendor/
+/.work/
 /.zig-cache/
 /zig-out/
 .DS_Store

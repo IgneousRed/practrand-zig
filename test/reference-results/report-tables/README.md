@@ -5,7 +5,7 @@ Captured on November 21, 2026 from the unchanged **PractRand 0.96**
 [`report_reference.cpp`](../../report_reference.cpp). The driver includes the
 original CLI with its entry point renamed and calls its formatter directly.
 It does not implement a substitute formatter. The source release, URL, archive
-SHA-256 and license are recorded in [vendor provenance](../../../docs/reference-source.md).
+SHA-256 and license are recorded in [vendor provenance](../../../doc/reference-source.md).
 
 The fixed input rows are [`report_cases.tsv`](../../report_cases.tsv): name,
 result kind, raw statistic, processed value and normalized weight. Each output
@@ -22,7 +22,7 @@ read them and must never regenerate them.
 Explicit reference build:
 
 ```sh
-python3 -B tools/build_reference.py --driver test/report_reference.cpp \
+python3 -B tool/build_reference.py --driver test/report_reference.cpp \
   --tools --output .work/report-tables/reference-report
 .work/report-tables/reference-report 0 < test/report_cases.tsv > .work/report-tables/narrow.txt
 .work/report-tables/reference-report 1 < test/report_cases.tsv > .work/report-tables/wide.txt

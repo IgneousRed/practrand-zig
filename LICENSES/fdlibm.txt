@@ -7,4 +7,4 @@ is preserved.
 
 Applies to the fdlibm rational coefficients and derived approximation in
 src/normal_tail.zig, obtained from musl's src/math/erf.c as bundled with
-Zig 0.17.0. See docs/numerical-policy.md for provenance and adaptation scope.
+Zig 0.17.0. See doc/numerical-policy.md for provenance and adaptation scope.

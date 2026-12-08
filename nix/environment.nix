@@ -1,4 +1,4 @@
-{ pkgs, toolchain ? null, nixpkgsRev, sharedRevision, withVulkan ? false }:
+{ pkgs, toolchain ? null, nixpkgsRev, sharedRevision, maintenance ? [], withVulkan ? false }:
 let
   inherit (pkgs) lib;
   zig = pkgs.zig_0_17;
@@ -21,7 +21,7 @@ let
     # The compiler wrapper already exposes its matching binutils.
     zig python native.clang
     bash pkgs.coreutils git curl
-  ] ++ lib.optional darwin native.llvm;
+  ] ++ maintenance ++ lib.optional darwin native.llvm;
   platformInputs = lib.optional darwin appleSdk;
   variables = {
     PRACTRAND_ZIG_VERSION = zig.version;
