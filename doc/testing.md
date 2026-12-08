@@ -20,9 +20,8 @@ The Linux recipe selects the shared catalog's Clang/LLVM 23.1.5 and Python 3.15.
 It preserves this consumer's LLVM 23 boundary rather than substituting the shared
 Odin toolchain's Linux LLVM 22. ARM Linux retains the same catalog through its
 legacy package set because the shared root exports only Darwin and x86 Linux.
-The ARM Linux package graph remains evaluation-only; `nix-deps` 0.2.0 does not
-export its maintenance-check packages for that host. Shared publication and
-dependency checks are available on Darwin ARM and Linux x86-64.
+The ARM Linux application package graph remains evaluation-only. Shared
+publication and dependency checks are available on all three declared systems.
 Native Linux runtime and numerical validation remain outstanding; it is not certified as the latest compatible
 Linux toolchain. Zig retains its own pinned backend; upgrading Clang does not
 replace that embedded toolchain.

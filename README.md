@@ -5,7 +5,7 @@ A Zig rewrite of the statistical RNG testing tools from
 The goal is a faster replacement with familiar commands and reports, documented
 compatibility gaps, and explicit fixes for confirmed upstream bugs.
 
-Version **0.2.2** is a working subset of PractRand 0.96. It implements the core
+Version **0.2.3** is a working subset of PractRand 0.96. It implements the core
 and Expanded batteries, stdin, direct files and built-in RNG input, raw/standard/extra folding,
 and serial or parallel execution. The original active generator, candidate,
 transform and catalog factories are available; see [built-in RNGs](doc/builtin-rngs.md).
