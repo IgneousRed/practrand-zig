@@ -1,7 +1,7 @@
 {
   description = "Locked development tools for practrand-zig";
 
-  inputs.nix-deps.url = "github:IgneousRed/nix-deps/9c5fa45ce0e713b14e0b8bcde6bec9c666f67478";
+  inputs.nix-deps.url = "github:IgneousRed/nix-deps/edc0d5056a495abe2a5600940b1be4be203a5431";
   inputs.nixpkgs.follows = "nix-deps/nixpkgs";
 
   outputs = { nixpkgs, nix-deps, ... }:
@@ -19,12 +19,14 @@
         toolchain = toolchainFor system;
         nixpkgsRev = nixpkgs.rev;
         sharedRevision = nix-deps.rev;
+        maintenance = builtins.attrValues (nix-deps.packages.${system} or {});
       });
       vulkanEnvironments = forSystems (system: import ./nix/environment.nix {
         pkgs = pkgsFor system;
         toolchain = toolchainFor system;
         nixpkgsRev = nixpkgs.rev;
         sharedRevision = nix-deps.rev;
+        maintenance = builtins.attrValues (nix-deps.packages.${system} or {});
         withVulkan = true;
       });
     in {
@@ -32,11 +34,6 @@
         default = environments.${system}.shell;
         vulkan = vulkanEnvironments.${system}.shell;
       });
-      lib.dependencyCheck = forSystems (system: import ./nix/dependency-check.nix {
-        pkgs = pkgsFor system;
-        preferredPython = environments.${system}.python;
-      }
-        { schema = 1; dependencies = vulkanEnvironments.${system}.dependencies; });
       packages = forSystems (system: {
         dev-environment = environments.${system}.package;
         vulkan-environment = vulkanEnvironments.${system}.package;

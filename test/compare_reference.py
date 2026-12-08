@@ -3,7 +3,7 @@
 Fresh reference runs share a generator with the rewrite. Cached reference reports
 are reused only when the rewrite receives the same input prefix. Full reporting
 starts at 1 KiB; reports are compared through 256 MiB. Statistical failures do not
-stop the run. See docs/testing.md for comparison limits.
+stop the run. See doc/testing.md for comparison limits.
 """
 import argparse
 from contextlib import ExitStack
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
 from job_runtime import snapshot
 
 from reports import checkpoints, normalize
@@ -166,7 +166,7 @@ def main():
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     sfc8 = (args.output / 'sfc8').resolve()
-    subprocess.run(['clang', '-O3', 'tools/sfc8.c', '-o', str(sfc8)], check=True)
+    subprocess.run(['clang', '-O3', 'tool/sfc8.c', '-o', str(sfc8)], check=True)
     byte_count = 1 << LAST_EXPONENT
     with tempfile.TemporaryDirectory(prefix='runtime-', dir=args.output) as directory:
         paths, manifest = snapshot({'reference': args.reference, 'rewrite': args.rewrite,

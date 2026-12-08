@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tools'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tool'))
 from job_runtime import retain_environment, snapshot
 from upstream_data import integer
 import benchmark_optimizations as benchmark
@@ -62,8 +62,8 @@ class Tools(unittest.TestCase):
         for symlink in (False, True):
             with self.subTest(symlink=symlink), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                view = root / '.vendor/PractRand'
-                view.parent.mkdir()
+                view = root / '.local/vendor/PractRand'
+                view.parent.mkdir(parents=True)
                 foreign = root / 'foreign-source'
                 foreign.mkdir()
                 (foreign / 'precious.cpp').write_text('retained source')
@@ -112,7 +112,7 @@ class Tools(unittest.TestCase):
             run.return_value.returncode = 7
             self.assertEqual(vulkan_run.run(['tester', 'argument']), 7)
             run.assert_called_once_with([
-                str(vulkan_run.ROOT / 'scripts/dev'), '--profile', 'vulkan',
+                str(vulkan_run.ROOT / 'tool/dev'), '--profile', 'vulkan',
                 'tester', 'argument',
             ], cwd=vulkan_run.ROOT)
 
@@ -206,7 +206,7 @@ class Tools(unittest.TestCase):
             calibration, permutation = root / 'calibration.zig', root / 'permutation.zig'
             calibration.write_text('old calibration')
             permutation.write_text('old permutation')
-            result = subprocess.run([sys.executable, '-B', 'tools/import_calibration.py',
+            result = subprocess.run([sys.executable, '-B', 'tool/import_calibration.py',
                                      str(root / 'tests_core.cpp'), '--output', str(calibration),
                                      '--permutation-output', str(permutation)], capture_output=True)
             self.assertNotEqual(result.returncode, 0)
@@ -243,7 +243,7 @@ class Tools(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir='.work') as directory:
             root = Path(directory)
             tester = root / 'tester'
-            code = ("import sys; from pathlib import Path; sys.path.insert(0, 'tools'); "
+            code = ("import sys; from pathlib import Path; sys.path.insert(0, 'tool'); "
                     "from benchmark_optimizations import measure; "
                     "measure(Path(sys.argv[1]), [sys.executable, '-c', 'pass'], "
                     "8, 1, Path(sys.argv[2]))")

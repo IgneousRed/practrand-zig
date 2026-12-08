@@ -1,7 +1,7 @@
 const std = @import("std");
 pub fn build(b: *std.Build) void {
     if (b.graph.environ_map.get("PROJECT_NIX_ENVIRONMENT") == null)
-        @panic("run builds through ./scripts/dev (the locked Nix environment)");
+        @panic("run builds through ./tool/dev (the locked Nix environment)");
     const expected_zig = b.graph.environ_map.get("PRACTRAND_ZIG_VERSION") orelse
         @panic("locked Zig version metadata is missing");
     if (!std.mem.eql(u8, @import("builtin").zig_version_string, expected_zig))
@@ -10,7 +10,7 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const legacy_metal = b.option(bool, "metal-fpf", "Compatibility alias for -Dmetal=true") orelse false;
     const metal = b.option(bool, "metal", "Build the native Metal compute backend (macOS)") orelse legacy_metal;
-    const reference = b.addSystemCommand(&.{ "python3", "-B", "tools/acquire_reference.py" });
+    const reference = b.addSystemCommand(&.{ "python3", "-B", "tool/acquire_reference.py" });
     reference.setCwd(b.path("."));
     reference.has_side_effects = true;
     const generators = b.addLibrary(.{ .name = "practrand_generators", .linkage = .static, .root_module = b.createModule(.{
@@ -20,11 +20,11 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
     }) });
     generators.step.dependOn(&reference.step);
-    generators.root_module.addSystemIncludePath(b.path(".vendor/PractRand/include"));
-    generators.root_module.addSystemIncludePath(b.path(".vendor/PractRand/tools"));
+    generators.root_module.addSystemIncludePath(b.path(".local/vendor/PractRand/include"));
+    generators.root_module.addSystemIncludePath(b.path(".local/vendor/PractRand/tools"));
     var generator_sources = std.mem.tokenizeScalar(u8, @embedFile("src/builtin_rng_sources.txt"), '\n');
     while (generator_sources.next()) |relative| generators.root_module.addCSourceFile(.{
-        .file = b.path(b.pathJoin(&.{ ".vendor/PractRand", relative })),
+        .file = b.path(b.pathJoin(&.{ ".local/vendor/PractRand", relative })),
         .flags = &.{"-std=c++11"},
     });
     generators.root_module.addCSourceFile(.{ .file = b.path("src/builtin_rngs.cpp"), .flags = &.{ "-std=c++11", "-Wall", "-Wextra", "-Wpedantic", "-Werror" } });
@@ -40,7 +40,7 @@ pub fn build(b: *std.Build) void {
     const test_step = b.step("test", "Run unit checks and durable SFC reference comparisons");
     const unit_step = b.step("test-unit", "Run Zig and Python checks without long parity runs");
     const check_step = b.step("check", "Check source formatting, syntax, C/C++ warnings, and imported data");
-    const checks = b.addSystemCommand(&.{ "python3", "-B", "tools/check.py" });
+    const checks = b.addSystemCommand(&.{ "python3", "-B", "tool/check.py" });
     checks.setCwd(b.path("."));
     checks.step.dependOn(&reference.step);
     check_step.dependOn(&checks.step);
@@ -84,7 +84,7 @@ pub fn build(b: *std.Build) void {
     b.step("test-fpf64", "Check independent FPF/64 windows and retained original scoring").dependOn(&fpf64_run.step);
     const python_tests = b.addSystemCommand(&.{ "python3", "-B", "-m", "unittest", "discover", "-s", "test" });
     python_tests.setCwd(b.path("."));
-    const bootstrap_tests = b.addSystemCommand(&.{ "python3", "-B", "scripts/test-dev.py" });
+    const bootstrap_tests = b.addSystemCommand(&.{ "python3", "-B", "tool/test-dev.py" });
     bootstrap_tests.setCwd(b.path("."));
     unit_step.dependOn(&bootstrap_tests.step);
     unit_step.dependOn(&python_tests.step);
@@ -167,19 +167,19 @@ pub fn build(b: *std.Build) void {
         const compiler = if (sdk) |root| b.pathJoin(&.{ root, "bin", "glslc" }) else "glslc";
         const validator = if (sdk) |root| b.pathJoin(&.{ root, "bin", "spirv-val" }) else "spirv-val";
         const shader = b.addSystemCommand(&.{ "python3", "-B" });
-        shader.addFileArg(b.path("tools/compile_gpu_shader.py"));
+        shader.addFileArg(b.path("tool/compile_gpu_shader.py"));
         shader.addFileArg(b.findProgramLazy(.{ .names = &.{compiler} }));
         shader.addFileArg(b.findProgramLazy(.{ .names = &.{validator} }));
         shader.addFileArg(b.path("src/gpu/classification.comp"));
         const header = shader.addOutputFileArg("classification.h");
         const counts_shader = b.addSystemCommand(&.{ "python3", "-B" });
-        counts_shader.addFileArg(b.path("tools/compile_gpu_shader.py"));
+        counts_shader.addFileArg(b.path("tool/compile_gpu_shader.py"));
         counts_shader.addFileArg(b.findProgramLazy(.{ .names = &.{compiler} }));
         counts_shader.addFileArg(b.findProgramLazy(.{ .names = &.{validator} }));
         counts_shader.addFileArg(b.path("src/gpu/counts.comp"));
         const counts_header = counts_shader.addOutputFileArg("counts.h");
         const fpf_shader = b.addSystemCommand(&.{ "python3", "-B" });
-        fpf_shader.addFileArg(b.path("tools/compile_gpu_shader.py"));
+        fpf_shader.addFileArg(b.path("tool/compile_gpu_shader.py"));
         fpf_shader.addFileArg(b.findProgramLazy(.{ .names = &.{compiler} }));
         fpf_shader.addFileArg(b.findProgramLazy(.{ .names = &.{validator} }));
         fpf_shader.addFileArg(b.path("src/gpu/fpf.comp"));

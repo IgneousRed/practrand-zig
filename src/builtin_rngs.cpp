@@ -192,7 +192,7 @@ public:
     std::string get_name() const override { return "garthy16"; }
 };
 #include "builtin_rng_arithmetic.h"
-// Work around UB007 without modifying .vendor/PractRand/tools/SeedingTester.h:
+// Work around UB007 without modifying .local/vendor/PractRand/tools/SeedingTester.h:
 // upstream EntropyPool_MetaRNG::evolve_seed decrements unordered_history.begin()
 // when lower_bound(hash) is begin(). In C++11, insert(sitr.first, hash) inserts
 // immediately before lower_bound(hash) for every iterator, including begin/end.

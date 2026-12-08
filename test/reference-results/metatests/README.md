@@ -5,7 +5,7 @@ Captured on November 21, 2026 from unchanged **PractRand 0.96** using
 `tools/RNG_test.cpp` with its entry point renamed and calls `show_checkpoint`
 with a test manager supplying fixed result rows. It does not reimplement the
 score or evaluation. Reference release provenance, URL, archive checksum, and
-license are recorded in [vendor provenance](../../../docs/reference-source.md).
+license are recorded in [vendor provenance](../../../doc/reference-source.md).
 
 [`metatest_cases.tsv`](../../metatest_cases.tsv) contains 26 cases. Each line has
 the case name, smart-filter flag, threshold, and two triples of result kind,
@@ -21,7 +21,7 @@ The capture used Apple Clang targeting x86-64 macOS through the documented
 reference builder. Explicit capture commands are:
 
 ```sh
-python3 -B tools/build_reference.py --driver test/metatest_reference.cpp \
+python3 -B tool/build_reference.py --driver test/metatest_reference.cpp \
   --tools --output .work/metatest/reference-metatest
 .work/metatest/reference-metatest < test/metatest_cases.tsv > .work/metatest/original-checkpoints.txt
 ```
