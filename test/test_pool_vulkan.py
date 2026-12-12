@@ -11,6 +11,26 @@ from pool_vulkan_runtime import LIBRARIES, pool_runtime
 
 
 class PoolVulkan(unittest.TestCase):
+    def test_restore_keeps_modified_runtime_library_and_other_missing_links(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            runtime, sdk, pool = (root / name for name in ('runtime', 'sdk', 'pool'))
+            runtime.mkdir()
+            for name in LIBRARIES:
+                (runtime / name).write_bytes(name.encode())
+            shutil.copytree(runtime, sdk)
+            target = pool_runtime(runtime, 'sdk', pool)
+            shutil.rmtree(pool)
+            local = runtime / LIBRARIES[-1]
+            local.unlink()
+            local.write_bytes(b'local replacement')
+            with self.assertRaisesRegex(ValueError, 'Existing runtime library differs'):
+                pool_runtime(runtime, 'sdk', pool, sdk)
+            self.assertEqual(local.read_bytes(), b'local replacement')
+            self.assertFalse(target.exists())
+            for name in LIBRARIES[:-1]:
+                self.assertEqual((runtime / name).readlink(), target / name)
+
     def test_missing_pool_restores_from_verified_libraries(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

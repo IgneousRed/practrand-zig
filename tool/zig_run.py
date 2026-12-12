@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 
-from job_runtime import active_environment
+from job_runtime import DEFAULT_INSTALL, active_environment
 import vulkan_run
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ def main():
         command = ['zig', *build_arguments, '--cache-dir', str(Path(directory) / 'zig-cache')]
         if arguments and arguments[0] == 'build' and not any(
                 value in ('-p', '--prefix') or value.startswith('--prefix=') for value in build_arguments):
-            command.extend(['--prefix', str(ROOT / '.work/install')])
+            command.extend(['--prefix', str(DEFAULT_INSTALL)])
         command.extend(runtime_arguments)
         return subprocess.run(command, cwd=ROOT).returncode
 

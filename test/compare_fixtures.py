@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tool'))
-from job_runtime import snapshot
+from job_runtime import DEFAULT_TESTER, snapshot
 from reference_fixtures import json_bytes
 
 FIRST_EXPONENT = 10
@@ -206,7 +206,7 @@ def run_case(rewrite, generator, name, mode, last, expected, prefix_sha256, outp
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--rewrite', type=Path, default=ROOT / 'zig-out/bin/RNG_test')
+    parser.add_argument('--rewrite', type=Path, default=DEFAULT_TESTER)
     parser.add_argument('--fixtures', type=Path, default=FIXTURES)
     parser.add_argument('--output', type=Path, default=ROOT / '.work/fixture-comparison')
     parser.add_argument('--last-exponent', type=int, default=LAST_EXPONENT)

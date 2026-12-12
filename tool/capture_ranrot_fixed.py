@@ -63,7 +63,8 @@ def main():
                                    model_sha256=hashlib.sha256(model).hexdigest(), model_source=model.decode(),
                                    description='Original seed states only; expected stream computed independently with Python integers.'),
                    cases=cases)
-    args.output.write_text(json.dumps(fixture, indent=2) + '\n')
+    with args.output.open('x') as destination:
+        destination.write(json.dumps(fixture, indent=2) + '\n')
 
 
 if __name__ == '__main__':

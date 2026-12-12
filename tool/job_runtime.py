@@ -5,6 +5,9 @@ from pathlib import Path
 import shutil
 import subprocess
 
+DEFAULT_INSTALL = Path(__file__).resolve().parents[1] / '.work/install'
+DEFAULT_TESTER = DEFAULT_INSTALL / 'bin/RNG_test'
+
 
 def active_environment():
     environment = os.environ.get('PROJECT_NIX_ENVIRONMENT')

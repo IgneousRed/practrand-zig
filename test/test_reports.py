@@ -84,6 +84,24 @@ class Reports(unittest.TestCase):
                         self.assertIn(f'{path}:2: column {column}: expected a number', result.stderr)
                         self.assertNotIn('Traceback', result.stderr)
 
+    def test_streaming_comparison_rejects_either_extra_tail_and_empty_filtered_input(self):
+        Path('.work').mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir='.work') as directory:
+            a, b = (Path(directory) / name for name in ('reference.tsv', 'rewrite.tsv'))
+            row = '1\tBirthday\t2\t3\t0.5\n'
+            skip = '1\tExcluded\t0\t0\t1\n'
+            for left, right, message in ((row * 2, row, str(a)), (row, skip + row * 2, str(b)),
+                                         (skip, skip, 'nonempty')):
+                with self.subTest(message=message):
+                    a.write_text(left)
+                    b.write_text(right)
+                    result = subprocess.run([sys.executable, '-O', '-B', 'test/compare_values.py',
+                                             '--exclude-prefix', 'Excluded', str(a), str(b)],
+                                            capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 2)
+                    self.assertIn(message, result.stderr)
+                    self.assertEqual(result.stdout, '')
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -1,5 +1,6 @@
 """Root the pinned, pristine PractRand source without importing project scratch."""
 from pathlib import Path
+import json
 import os
 import platform
 import subprocess
@@ -20,13 +21,12 @@ def ensure(root=ROOT):
         raise RuntimeError('no locked PractRand source output for this host')
     attribute = f'packages.{architecture}-{operating_system}.practrand-source'
 
-    def evaluate(suffix):
-        return subprocess.check_output([
-            str(root / 'tool/dev'), '--eval', attribute + suffix, '--raw',
-            '--option', 'allow-import-from-derivation', 'false',
-        ], text=True).strip()
-
-    expected = evaluate('.outPath')
+    # Resolve both paths from one staged flake, even if the checkout changes.
+    expected, derivation = json.loads(subprocess.check_output([
+        str(root / 'tool/dev'), '--eval', attribute, '--json',
+        '--apply', 'source: [ source.outPath source.drvPath ]',
+        '--option', 'allow-import-from-derivation', 'false',
+    ]))
     view = root / '.local/vendor/PractRand'
     if view.is_symlink():
         if os.readlink(view) != expected:
@@ -34,7 +34,6 @@ def ensure(root=ROOT):
     elif view.exists():
         raise RuntimeError('.local/vendor/PractRand must be an immutable Nix view, not mutable source')
     view.parent.mkdir(parents=True, exist_ok=True)
-    derivation = evaluate('.drvPath')
     subprocess.run([
         'nix', '--extra-experimental-features', 'nix-command flakes', 'build',
         '--no-update-lock-file', '--out-link', str(view), derivation + '^out',

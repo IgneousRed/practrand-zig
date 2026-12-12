@@ -94,6 +94,7 @@ ln -sfn "$target" "$link"
                          '[ "$1" = --add-root ]\nln -s "$5" "$2"\n')
         store.chmod(0o755)
         self.exported = os.environ | {
+            'HOME': str(self.directory),
             'PATH': str(tools) + ':/usr/bin:/bin:/usr/sbin:/sbin',
             'TEST_SNAPSHOT': str(self.snapshot), 'TEST_ARGUMENTS': str(self.arguments),
             'TEST_ENVIRONMENT': str(self.environment),
@@ -150,8 +151,9 @@ ln -sfn "$target" "$link"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.splitlines(),
                          [str(self.project), str(self.environment), 'kept stdin'])
-        self.assertEqual((self.project / '.work/nix/vulkan-environment').resolve(), self.environment)
-        self.assertFalse((self.project / '.work/nix/environment').exists())
+        self.assertEqual((self.project / '.local/nix/vulkan-environment').resolve(), self.environment)
+        self.assertFalse((self.project / '.local/nix/environment').exists())
+        self.assertFalse((self.project / '.work/nix').exists())
 
     def test_new_capture_retains_environment_without_replacing_existing_paths(self):
         link = self.directory / 'capture root'
