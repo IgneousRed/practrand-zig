@@ -2,8 +2,8 @@
 
 Run commands from the repository root inside `./tool/dev bash`. Zig, Python,
 Clang and SDK inputs come from the locked Nix environment, not host installations.
-On Apple Silicon, the [native tool bundle](https://github.com/IgneousRed/nix-deps/blob/edc0d5056a495abe2a5600940b1be4be203a5431/nix/llvm23/README.md) supplies
-LLVM/Clang 23.1.6 and rebuilt Python 3.15.2, requiring macOS 26 or later.
+On Apple Silicon, the [native tool bundle](https://github.com/IgneousRed/nix-deps/blob/6033280e46530337ea0b4725a3a6ab3d351e15b2/nix/llvm23/README.md) supplies
+LLVM/Clang 23.1.7 and rebuilt Python 3.15.2, requiring macOS 26 or later.
 The shared root selects the binary-cached catalog Git 2.56.1, including its
 Python 3.14.10/Perl 5.42.3 helper runtimes. This approved separate helper cohort
 avoids source compiler/Rust builds; the application tools use shared Python
@@ -17,13 +17,11 @@ compiler/Python ABI.
 The native compiler context uses SDK 14.4 headers and SDK 27 C++ link stubs.
 The environment passes that same stub directory to Zig's Metal build.
 The Linux recipe selects the shared catalog's Clang/LLVM 23.1.5 and Python 3.15.2.
-It preserves this consumer's LLVM 23 boundary rather than substituting the shared
-Odin toolchain's Linux LLVM 22. ARM Linux retains the same catalog through its
-legacy package set because the shared root exports only Darwin and x86 Linux.
-The ARM Linux application package graph remains evaluation-only. Shared
+Both Linux targets use the same shared catalog and keep the project's LLVM 23
+toolchain. ARM Linux packages have only been evaluated. Shared
 publication and dependency checks are available on all three declared systems.
-Native Linux runtime and numerical validation remain outstanding; it is not certified as the latest compatible
-Linux toolchain. Zig retains its own pinned backend; upgrading Clang does not
+Native Linux runtime and numerical validation remain outstanding.
+Zig retains its own pinned backend; upgrading Clang does not
 replace that embedded toolchain.
 The selected Zig binary still retains older LLD, libc++ and compiler-rt runtime
 packages. They remain dependencies of Zig, separate from the native compiler and
@@ -60,6 +58,8 @@ The `nix-deps` source owner maintains the launcher under its existing
 revision, version and SHA-256 of `tool/dev` and `tool/environment-exec.py`. The ordinary test suite checks
 those bytes and executable modes offline, including from Git-free source exports.
 Activation does not read the provenance lock or require the upstream checkout.
+The launcher keeps its active and last-selected environment roots in
+`.local/nix/` so removing disposable scratch cannot unroot them.
 
 Prepare updates with the reviewed `nix-deps` source owner's
 `tool/sync update PROJECT --revision FULL_COMMIT --output NEW_REVIEW_WORKTREE`,
@@ -288,8 +288,9 @@ instrumented source copies, saves phase timing and reports under
 `.work/optimizations/results/`, and never edits normal sources. Compare shared
 input prefixes, keep trials sequential, and repeat measurements before making a
 performance claim. `--seconds`, `--source`, and `--output` allow focused studies.
-New Nix benchmark jobs use a fresh `--name`; each retains an indirect environment
-GC root and records its store identity. Historical jobs are not retrofitted.
+Each benchmark reserves a fresh `--name` before building, retains an indirect
+environment GC root and records its store identity. Use another name after an
+interrupted run. Existing captures are never reused as new destinations.
 Removing source modules requires a fresh `--build-dir` or a new `--name`.
 Reused build directories reject stale Zig source copies before changing captured
 sources or compiling, so removed imports cannot resolve against an old snapshot.
@@ -428,6 +429,8 @@ python3 -B tool/zig_run.py build -Doptimize=ReleaseFast
 python3 -B test/compare_fixtures.py
 ```
 
+Both comparison scripts use the build helper's default `.work/install/bin/RNG_test`.
+For a custom build prefix, pass `--rewrite PATH` to select its executable.
 The three inputs use normal original SFC16/32/64 initialization with seed zero.
 The standalone native [`sfc_stream.c`](../test/sfc_stream.c) is independent of the
 tester. Original 1 MiB prefix hashes in the reference's `input-prefixes.json`

@@ -46,5 +46,6 @@ fixture = dict(format_version=1, reference_version='0.96', bytes=4099,
                                architecture='x86_64', seed_api='seed(low64,high64)',
                                capture_source=Path(__file__).read_text()), cases=cases)
 args.output.parent.mkdir(parents=True, exist_ok=True)
-args.output.write_text(json.dumps(fixture, indent=2) + '\n')
+with args.output.open('x') as output:
+    output.write(json.dumps(fixture, indent=2) + '\n')
 print(f'{len(cases)} repeated original captures saved to {args.output}')

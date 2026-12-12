@@ -253,8 +253,16 @@ def main():
     if args.threads is not None and (args.threads < 1 or args.executable is not None):
         parser.error('--threads requires a positive count and a private source build')
     retained = args.output / (args.name + '-nix')
-    if (args.output / (args.name + '-runtime.json')).exists() and not retained.exists():
-        parser.error('preserve historical results; choose a fresh --name for a Nix job')
+    runtime_manifest = args.output / f'{args.name}-runtime.json'
+    if runtime_manifest.exists(follow_symlinks=False) or any(
+            (args.output / f'{args.name}-{source}.{suffix}').exists(follow_symlinks=False)
+            for source in ('sfc8', 'sfc16', 'sfc64') for suffix in ('txt', 'stderr', 'json')):
+        parser.error('preserve existing benchmark results; choose a fresh --name')
+    # Reserve this name before touching a shared build directory or capture.
+    try:
+        retained.mkdir(parents=True)
+    except FileExistsError:
+        parser.error('benchmark name already reserved; choose a fresh --name')
     environment = retain_environment(retained)
     private_build = args.executable is None
     directory = args.build_dir or args.output / 'build' / args.name
@@ -276,10 +284,9 @@ def main():
     if args.source in ('both', 'sfc8'): executables['sfc8'] = args.sfc8
     if args.source in ('both', 'sfc64'): executables['sfc64'] = args.rng_output
     if args.source == 'sfc16': executables['sfc16'] = args.rng_output
-    args.output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='runtime-', dir=args.output) as runtime:
         paths, manifest = snapshot(executables, runtime)
-        (args.output / f'{args.name}-runtime.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        runtime_manifest.write_text(json.dumps(manifest, indent=2) + '\n')
         for name, width in (('sfc8', 8), ('sfc16', 16), ('sfc64', 64)):
             if name not in paths:
                 continue

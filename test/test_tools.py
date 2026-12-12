@@ -1,5 +1,8 @@
 """Check captured job inputs and failure isolation without running a battery."""
 import hashlib
+from contextlib import redirect_stderr
+import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -51,12 +54,12 @@ class Tools(unittest.TestCase):
                     patch('acquire_reference.platform.machine', return_value='arm64'), \
                     patch('acquire_reference.platform.system', return_value='Darwin'), \
                     patch('acquire_reference.subprocess.check_output',
-                          side_effect=[str(source), '/nix/store/recorded-source.drv']) as evaluate, \
+                          return_value=json.dumps([str(source), '/nix/store/recorded-source.drv'])) as evaluate, \
                     patch('acquire_reference.subprocess.run', side_effect=register):
                 view = ensure(root)
                 self.assertEqual(view.resolve(), source.resolve())
-                self.assertIn('packages.aarch64-darwin.practrand-source.outPath',
-                              evaluate.call_args_list[0].args[0])
+                evaluate.assert_called_once()
+                self.assertIn('packages.aarch64-darwin.practrand-source', evaluate.call_args.args[0])
 
     def test_reference_acquisition_preserves_foreign_or_mutable_source_views(self):
         for symlink in (False, True):
@@ -75,7 +78,8 @@ class Tools(unittest.TestCase):
                 with patch('acquire_reference.active_environment'), \
                         patch('acquire_reference.platform.machine', return_value='arm64'), \
                         patch('acquire_reference.platform.system', return_value='Darwin'), \
-                        patch('acquire_reference.subprocess.check_output', return_value='/nix/store/expected'), \
+                        patch('acquire_reference.subprocess.check_output',
+                              return_value='["/nix/store/expected", "/nix/store/expected.drv"]'), \
                         patch('acquire_reference.subprocess.run') as build:
                     with self.assertRaises(RuntimeError):
                         ensure(root)
@@ -157,6 +161,28 @@ class Tools(unittest.TestCase):
 
     def test_private_instrumentation_accepts_maintained_entry_point(self):
         self.assertIn('@timing', benchmark.instrument(Path('src/main.zig').read_text()))
+
+    def test_benchmark_requires_a_fresh_name_before_building_or_replacing_results(self):
+        for previous in ('trial-runtime.json', 'trial-sfc16.txt', 'trial-nix'):
+            with self.subTest(previous=previous), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                existing = root / previous
+                if previous == 'trial-nix':
+                    existing.mkdir()
+                else:
+                    existing.write_text('previous run')
+                with patch.object(sys, 'argv', ['benchmark', '--name', 'trial', '--output', directory]), \
+                        patch.object(benchmark, 'retain_environment') as retain, \
+                        patch.object(benchmark, 'build') as build, redirect_stderr(io.StringIO()) as error:
+                    with self.assertRaises(SystemExit) as exit_status:
+                        benchmark.main()
+                self.assertEqual(exit_status.exception.code, 2)
+                self.assertIn('fresh --name', error.getvalue())
+                retain.assert_not_called()
+                build.assert_not_called()
+                self.assertEqual(list(root.iterdir()), [existing])
+                if existing.is_file():
+                    self.assertEqual(existing.read_text(), 'previous run')
 
     def test_private_build_rejects_stale_modules_without_changing_previous_sources(self):
         Path('.work').mkdir(exist_ok=True)

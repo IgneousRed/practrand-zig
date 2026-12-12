@@ -16,7 +16,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tool"))
-from job_runtime import snapshot
+from job_runtime import DEFAULT_TESTER, snapshot
 
 from reports import checkpoints, normalize
 import reference_cache
@@ -157,7 +157,7 @@ def run_case(name, width, generator, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--reference', type=Path, default=Path('.work/vendor-validation/RNG_test'))
-    parser.add_argument('--rewrite', type=Path, default=Path('zig-out/bin/RNG_test'))
+    parser.add_argument('--rewrite', type=Path, default=DEFAULT_TESTER)
     parser.add_argument('--rng-output', type=Path, default=Path('.work/vendor-validation/RNG_output'))
     parser.add_argument('--output', type=Path, default=Path('.work/parity'))
     parser.add_argument('--reference-cache', type=Path, default=Path('.work/reference-results'),

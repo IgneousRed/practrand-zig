@@ -45,7 +45,6 @@ accepted as no-ops. Developer checks use the
 **Reason:** Deliver a usable core-battery milestone while keeping unsupported
 requests visible. **Verification:** Differential CLI/report cases and the
 explicit unsupported-option checks described in validation.
-See TODO.md for remaining work.
 
 The finished upstream reporting layouts are supported through `-table_narrow`,
 `-table_wide` and `-table_scoring`, with narrow as the default. Weight and score
@@ -347,8 +346,8 @@ C runtime. Native execution was tested on ARM64 macOS. Other platforms remain
 unvalidated and are not supported by this version.
 
 **Reason:** Keep the initial supported environment explicit.
-**Verification:** Native Debug and ReleaseFast build/run checks; additional
-platform coverage remains in TODO.md.
+**Verification:** Native Debug and ReleaseFast build/run checks on ARM64 macOS.
+See [testing](testing.md) for Linux evaluation and runtime limits.
 
 ## D006 — Measured resource use
 

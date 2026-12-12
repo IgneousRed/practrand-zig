@@ -49,6 +49,13 @@ def pool_runtime(runtime, sdk_version, pool=DEFAULT_POOL, restore_from=None):
     # Serialize publication and alias replacement; published bundles are never updated.
     with (pool / '.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
+        if restore_from is not None:
+            # A missing bundle leaves dangling links. A surviving local copy
+            # may contain newer bytes and must not be silently replaced.
+            for name in LIBRARIES:
+                current = runtime / name
+                if current.exists() and (not current.is_file() or digest(current) != hashes[name]):
+                    raise ValueError(f'Existing runtime library differs: {current}')
         if not target.exists():
             with tempfile.TemporaryDirectory(prefix='.stage-', dir=version) as directory:
                 stage = Path(directory) / 'bundle'

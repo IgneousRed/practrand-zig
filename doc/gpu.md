@@ -57,7 +57,8 @@ There are no windowing or graphics-surface dependencies. Vulkan uses 1.1 compute
 and 32-bit shader integers; optional portability extensions are enabled only when
 advertised. Counter validation on other GPU/OS combinations remains necessary.
 
-The libraries install under `zig-out/lib`. macOS first loads `libpractrand_metal`
+The build helper installs libraries under `.work/install/lib` by default.
+macOS first loads `libpractrand_metal`
 and tries `libpractrand_vulkan` if the Metal library cannot be loaded. Linux loads
 `libpractrand_vulkan`. Both options may be enabled in one build.
 `PRACTRAND_GPU_LIBRARY` selects an explicit library path, including frozen
@@ -278,8 +279,9 @@ python3 -B tool/pool_vulkan_runtime.py --sdk-version RECORDED_VERSION \
 ```
 
 Recovery checks all three source hashes against `vulkan-pool.json` before
-publishing or changing links. A different SDK build or a present corrupt bundle
-is rejected. Existing pooled runtimes need one normal helper run while their
+publishing or changing links. Recovery rejects a different SDK build, a corrupt
+bundle, or a surviving runtime library whose bytes differ from the manifest.
+Existing pooled runtimes need one normal helper run while their
 links still work to create this descriptor. Recovery requires the recorded SDK
 bytes; it never substitutes the current latest SDK for frozen dependencies.
 This helper shares/restores libraries, not a complete distributable Vulkan
