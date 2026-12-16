@@ -1,15 +1,11 @@
-{ pkgs, toolchain ? null, nixpkgsRev, sharedRevision, maintenance ? [], withVulkan ? false }:
+{ pkgs, nixpkgs, withVulkan ? false }:
 let
-  inherit (pkgs) lib;
+  inherit (pkgs) lib git bash curl;
   zig = pkgs.zig_0_17;
   darwin = pkgs.stdenv.hostPlatform.isDarwin;
-  python = if darwin then toolchain.python else pkgs.python315;
-  git = if darwin then toolchain.git else pkgs.git;
-  # Keep the shared latest-library Curl; catalog Git owns its separate helper ABI.
-  curl = if darwin then toolchain.dependencies.curl else pkgs.curl;
-  bash = pkgs.bash;
-  native = if darwin then toolchain.llvmPackages else pkgs.llvmPackages_23;
-  appleSdk = if darwin then toolchain.sdk else null;
+  python = pkgs.python315;
+  native = pkgs.llvmPackages_23;
+  appleSdk = pkgs.apple-sdk;
   vulkan = if darwin then pkgs.callPackage ./lunarg-sdk.nix { } else
     pkgs.symlinkJoin {
       name = "practrand-vulkan-sdk";
@@ -21,7 +17,13 @@ let
     # The compiler wrapper already exposes its matching binutils.
     zig python native.clang
     bash pkgs.coreutils git curl
-  ] ++ maintenance ++ lib.optional darwin native.llvm;
+    (pkgs.writeShellScriptBin "check-deps" ''
+      exec ${python}/bin/python3 -B ${./check_updates.py} "$@"
+    '')
+    (pkgs.writeShellScriptBin "check-publication" ''
+      exec ${python}/bin/python3 -B "$PROJECT_ROOT/tool/check-publication" "$@"
+    '')
+  ] ++ lib.optional darwin native.llvm;
   platformInputs = lib.optional darwin appleSdk;
   variables = {
     PRACTRAND_ZIG_VERSION = zig.version;
@@ -47,26 +49,33 @@ let
       ++ lib.optionals (darwin && !withVulkan) [ "DYLD_LIBRARY_PATH" ];
   });
   dependencies = [{
-    name = "nix-deps";
-    current = sharedRevision;
-    kind = "github-release";
-    repository = "IgneousRed/nix-deps";
-  } {
     name = "nixpkgs";
-    current = nixpkgsRev;
-    kind = "github-revision";
-    repository = "NixOS/nixpkgs";
-    ref = "nixpkgs-unstable";
+    current = nixpkgs.rev;
+    kind = "revision";
+    url = "https://channels.nixos.org/nixpkgs-unstable/git-revision";
   } {
     name = "llvm";
     current = "llvmorg-${native.clang.version}";
     kind = "github-release";
-    repository = "llvm/llvm-project";
-  }] ++ lib.optional darwin (vulkan.updateSource // {
-    name = "vulkan-sdk";
-    current = vulkan.version;
-  });
+    url = "https://github.com/llvm/llvm-project/releases/latest";
+  } {
+    name = "zig";
+    current = zig.version;
+    kind = "zig";
+  }] ++ lib.optionals darwin [
+    (vulkan.updateSource // { name = "vulkan-sdk"; current = vulkan.version; })
+    {
+      name = "moltenvk";
+      current = "v${vulkan.moltenVersion}";
+      kind = "github-release";
+      url = "https://github.com/KhronosGroup/MoltenVK/releases/latest";
+    }
+  ];
   updateMetadata = pkgs.writeTextDir "share/dependency-updates.json" (builtins.toJSON {
+    # Store references keep the catalog and any selected SDK archive reachable
+    # from the same persistent roots as the corresponding compiler environment.
+    catalog = nixpkgs.outPath;
+    sdkArchives = lib.optionals (darwin && withVulkan) [ vulkan.src vulkan.moltenArchive ];
     schema = 1;
     inherit dependencies;
   });

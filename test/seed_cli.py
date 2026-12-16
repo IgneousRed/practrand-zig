@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'tool'))
-from acquire_reference import ensure
+from acquire_reference import build_source
 import unittest
 
 EXECUTABLE = sys.argv[1]
@@ -67,7 +67,7 @@ class SeedCLI(unittest.TestCase):
 
     def test_lower_widths_match_retained_original_cli_reports(self):
         self.assertEqual(WIDTH_FIXTURE['reference_version'], '0.96')
-        upstream = ensure()
+        upstream = build_source()
         for path, digest in WIDTH_FIXTURE['provenance']['source_sha256'].items():
             # Keep the original capture's path/hash metadata unchanged.
             source = upstream / Path(path).relative_to('vendor/PractRand')

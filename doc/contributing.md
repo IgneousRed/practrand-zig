@@ -7,7 +7,8 @@ the repository remains the authority for its requirements.
 
 ## Build and verification
 
-Use the locked Nix environment through `tool/dev` and the prerequisites
+For Apple Silicon builds and full checks, see [native CPU](testing.md#native-cpu).
+For Linux, Vulkan and retained work use the locked Nix environment through `tool/dev` and the prerequisites
 in [testing](testing.md). The [README](../README.md#build-and-run) gives the build
 and launch commands. Use `tool/zig_run.py` for an isolated local build cache and
 automatic cache cleanup and a default install prefix of `.work/install`. Explicit
@@ -88,10 +89,8 @@ design and compatibility records. Portable project maintenance instructions are 
 Essential instructions and reproduction recipes must be understandable from the
 repository. References to ignored dependencies and generated outputs need tracked setup
 that recreates them. Keep required evidence tracked and project references
-repository-relative. Use `.work/` only for disposable task scratch; move specifically required evidence or recovery out before finishing. The [publication boundaries](publication.md) apply to both repositories.
+repository-relative. Use `.work/` only for disposable task scratch; move specifically required evidence or recovery out before finishing. Follow the [publication boundaries](publication.md).
 
-Keep agreed unfinished work and proposals as individual records in the independent private companion. A proposal identifies the problem, relevant code, expected
-benefit, tradeoffs, evidence needed, and a trigger for reconsideration. Rank
-proposals by return on effort and risk, with `Confidence: N/10`. Move implemented
+Keep internal plans out of public build requirements. Move implemented
 behavior into maintained documentation and remove obsolete backlog entries.
 Do cohesive improvements in scope; explain substantial scope changes first.

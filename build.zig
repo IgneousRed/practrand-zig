@@ -1,7 +1,11 @@
 const std = @import("std");
 pub fn build(b: *std.Build) void {
-    if (b.graph.environ_map.get("PROJECT_NIX_ENVIRONMENT") == null)
-        @panic("run builds through ./tool/dev (the locked Nix environment)");
+    const env = &b.graph.environ_map;
+    const using_native = env.get("PROJECT_NATIVE_ENVIRONMENT") != null;
+    if (using_native == (env.get("PROJECT_NIX_ENVIRONMENT") != null))
+        @panic("select exactly one environment through tool/dev or tool/native");
+    if (using_native and !std.mem.eql(u8, env.get("PROJECT_NATIVE_PROFILE") orelse "", "practrand-zig"))
+        @panic("expected the practrand-zig native profile");
     const expected_zig = b.graph.environ_map.get("PRACTRAND_ZIG_VERSION") orelse
         @panic("locked Zig version metadata is missing");
     if (!std.mem.eql(u8, @import("builtin").zig_version_string, expected_zig))
@@ -10,6 +14,12 @@ pub fn build(b: *std.Build) void {
     const optimize = b.standardOptimizeOption(.{});
     const legacy_metal = b.option(bool, "metal-fpf", "Compatibility alias for -Dmetal=true") orelse false;
     const metal = b.option(bool, "metal", "Build the native Metal compute backend (macOS)") orelse legacy_metal;
+    const vulkan = b.option(bool, "vulkan", "Build the optional Vulkan libraries and hardware checks") orelse false;
+    if (using_native and vulkan) @panic("Vulkan requires tool/dev --profile vulkan");
+    const upstream = if (using_native)
+        b.graph.cwdRelativePath(env.get("PRACTRAND_SOURCE") orelse @panic("missing native PractRand source"))
+    else
+        b.path(".local/vendor/PractRand");
     const reference = b.addSystemCommand(&.{ "python3", "-B", "tool/acquire_reference.py" });
     reference.setCwd(b.path("."));
     reference.has_side_effects = true;
@@ -20,11 +30,11 @@ pub fn build(b: *std.Build) void {
         .link_libcpp = true,
     }) });
     generators.step.dependOn(&reference.step);
-    generators.root_module.addSystemIncludePath(b.path(".local/vendor/PractRand/include"));
-    generators.root_module.addSystemIncludePath(b.path(".local/vendor/PractRand/tools"));
+    generators.root_module.addSystemIncludePath(upstream.path(b, "include"));
+    generators.root_module.addSystemIncludePath(upstream.path(b, "tools"));
     var generator_sources = std.mem.tokenizeScalar(u8, @embedFile("src/builtin_rng_sources.txt"), '\n');
     while (generator_sources.next()) |relative| generators.root_module.addCSourceFile(.{
-        .file = b.path(b.pathJoin(&.{ ".local/vendor/PractRand", relative })),
+        .file = upstream.path(b, relative),
         .flags = &.{"-std=c++11"},
     });
     generators.root_module.addCSourceFile(.{ .file = b.path("src/builtin_rngs.cpp"), .flags = &.{ "-std=c++11", "-Wall", "-Wextra", "-Wpedantic", "-Werror" } });
@@ -37,6 +47,29 @@ pub fn build(b: *std.Build) void {
     exe.root_module.linkLibrary(generators);
     exe.root_module.addRPathSpecial(if (target.result.os.tag == .macos) "@executable_path/../lib" else "$ORIGIN/../lib");
     b.installArtifact(exe);
+    const tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("src/tests.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }) });
+    tests.root_module.linkLibrary(generators);
+    const zig_run = b.addRunArtifact(tests);
+    b.step("test-zig", "Run the main Zig unit tests in src/tests.zig").dependOn(&zig_run.step);
+    const fpf64_tests = b.addTest(.{ .root_module = b.createModule(.{
+        .root_source_file = b.path("test/fpf64.zig"),
+        .target = target,
+        .optimize = optimize,
+        .link_libc = true,
+    }), .filters = &.{"FPF64 "} });
+    fpf64_tests.root_module.addImport("battery", b.createModule(.{
+        .root_source_file = b.path("src/battery.zig"),
+        .target = target,
+        .optimize = optimize,
+    }));
+    const fpf64_run = b.addRunArtifact(fpf64_tests);
+    b.step("test-fpf64", "Check independent FPF/64 windows and retained original scoring").dependOn(&fpf64_run.step);
+
     const test_step = b.step("test", "Run unit checks and durable SFC reference comparisons");
     const unit_step = b.step("test-unit", "Run Zig and Python checks without long parity runs");
     const check_step = b.step("check", "Check source formatting, syntax, C/C++ warnings, and imported data");
@@ -46,14 +79,8 @@ pub fn build(b: *std.Build) void {
     check_step.dependOn(&checks.step);
     check_step.dependOn(&generators.step);
     unit_step.dependOn(check_step);
-    const tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("src/tests.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    }) });
-    tests.root_module.linkLibrary(generators);
-    unit_step.dependOn(&b.addRunArtifact(tests).step);
+    unit_step.dependOn(&zig_run.step);
+    unit_step.dependOn(&fpf64_run.step);
     const generator_tests = b.addTest(.{ .root_module = b.createModule(.{
         .root_source_file = b.path("test/builtin_rngs.zig"),
         .target = target,
@@ -68,20 +95,6 @@ pub fn build(b: *std.Build) void {
     generator_tests.root_module.linkLibrary(generators);
     const generator_run = b.addRunArtifact(generator_tests);
     unit_step.dependOn(&generator_run.step);
-    const fpf64_tests = b.addTest(.{ .root_module = b.createModule(.{
-        .root_source_file = b.path("test/fpf64.zig"),
-        .target = target,
-        .optimize = optimize,
-        .link_libc = true,
-    }), .filters = &.{"FPF64 "} });
-    fpf64_tests.root_module.addImport("battery", b.createModule(.{
-        .root_source_file = b.path("src/battery.zig"),
-        .target = target,
-        .optimize = optimize,
-    }));
-    const fpf64_run = b.addRunArtifact(fpf64_tests);
-    unit_step.dependOn(&fpf64_run.step);
-    b.step("test-fpf64", "Check independent FPF/64 windows and retained original scoring").dependOn(&fpf64_run.step);
     const python_tests = b.addSystemCommand(&.{ "python3", "-B", "-m", "unittest", "discover", "-s", "test" });
     python_tests.setCwd(b.path("."));
     const bootstrap_tests = b.addSystemCommand(&.{ "python3", "-B", "tool/test-dev.py" });
@@ -160,7 +173,6 @@ pub fn build(b: *std.Build) void {
     parity.step.dependOn(unit_step);
     test_step.dependOn(&parity.step);
 
-    const vulkan = b.option(bool, "vulkan", "Build the optional Vulkan libraries and hardware checks") orelse false;
     if (vulkan) {
         const sdk = b.option([]const u8, "vulkan-sdk", "Vulkan SDK root containing include/lib/bin") orelse b.graph.environ_map.get("VULKAN_SDK");
         if (target.result.os.tag == .macos and sdk == null) @panic("activate the Vulkan SDK or pass -Dvulkan-sdk=PATH");

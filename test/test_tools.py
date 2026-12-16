@@ -17,15 +17,38 @@ from upstream_data import integer
 import benchmark_optimizations as benchmark
 import vulkan_run
 import zig_run
-from acquire_reference import ensure
+from acquire_reference import build_source, ensure
 
 
 class Tools(unittest.TestCase):
+    def test_native_cpu_cannot_select_another_profile_or_retain_work(self):
+        with patch.dict(os.environ, {
+            'PROJECT_ROOT': str(zig_run.ROOT),
+            'PROJECT_NATIVE_PROFILE': 'practrand-zig',
+            'PROJECT_NATIVE_ENVIRONMENT': '/compiler',
+            'PRACTRAND_SOURCE': '/source',
+        }, clear=True), patch('job_runtime.shutil.which', return_value='/compiler/zig'):
+            self.assertTrue(zig_run.native_cpu())
+            zig_run.check_native_build(['build', 'test-zig', 'test-fpf64', '-j2'])
+            zig_run.check_native_build(['build', 'test', '-Dmetal=true', '-Doptimize=ReleaseFast'])
+            for arg in ('-Dvulkan=true', '-Dvulkan-sdk=/elsewhere', '-Dtarget=x86_64-linux',
+                        '--prefix=/other', '--'):
+                with self.subTest(arg=arg), self.assertRaises(SystemExit):
+                    zig_run.check_native_build(['build', arg])
+            with self.assertRaises(SystemExit):
+                ensure()
+            with self.assertRaises(SystemExit):
+                zig_run.active_environment()
+            for key, value in [('PROJECT_NATIVE_PROFILE', 'tools'), ('PROJECT_ROOT', '/elsewhere'),
+                               ('PROJECT_NIX_ENVIRONMENT', '/nix'), ('PRACTRAND_SOURCE', 'relative')]:
+                with self.subTest(key=key), patch.dict(os.environ, {key: value}), self.assertRaises(SystemExit):
+                    zig_run.native_cpu()
+
     def test_zig_runner_keeps_build_options_before_runtime_separator(self):
         for prefix in ([], ['--prefix', '/chosen/install']):
             with self.subTest(prefix=prefix), \
                     patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': '/recorded/environment',
-                                            'PRACTRAND_ZIG_VERSION': 'locked'}), \
+                                            'PRACTRAND_ZIG_VERSION': 'locked'}, clear=True), \
                     patch.object(sys, 'argv', ['zig_run.py', 'build', 'run', *prefix,
                                               '--', '--prefix', 'program-value']), \
                     patch('zig_run.subprocess.check_output', return_value='locked\n'), \
@@ -46,18 +69,21 @@ class Tools(unittest.TestCase):
             root = Path(directory)
             source = root / 'immutable-source'
             source.mkdir()
+            archive = root / 'immutable-archive'
+            archive.touch()
             def register(command, **options):
                 self.assertIn('--no-update-lock-file', command)
-                self.assertEqual(command[-1], '/nix/store/recorded-source.drv^out')
-                Path(command[command.index('--out-link') + 1]).symlink_to(source)
+                targets = {'source.drv^out': source, 'archive.drv^out': archive}
+                Path(command[command.index('--out-link') + 1]).symlink_to(targets[command[-1]])
             with patch('acquire_reference.active_environment'), \
                     patch('acquire_reference.platform.machine', return_value='arm64'), \
                     patch('acquire_reference.platform.system', return_value='Darwin'), \
                     patch('acquire_reference.subprocess.check_output',
-                          return_value=json.dumps([str(source), '/nix/store/recorded-source.drv'])) as evaluate, \
+                          return_value=json.dumps([[str(source), 'source.drv'], [str(archive), 'archive.drv']])) as evaluate, \
                     patch('acquire_reference.subprocess.run', side_effect=register):
                 view = ensure(root)
                 self.assertEqual(view.resolve(), source.resolve())
+                self.assertEqual(view.with_suffix('.zip').resolve(), archive.resolve())
                 evaluate.assert_called_once()
                 self.assertIn('packages.aarch64-darwin.practrand-source', evaluate.call_args.args[0])
 
@@ -79,7 +105,7 @@ class Tools(unittest.TestCase):
                         patch('acquire_reference.platform.machine', return_value='arm64'), \
                         patch('acquire_reference.platform.system', return_value='Darwin'), \
                         patch('acquire_reference.subprocess.check_output',
-                              return_value='["/nix/store/expected", "/nix/store/expected.drv"]'), \
+                              return_value='[["/expected", "source.drv"], ["/archive", "archive.drv"]]'), \
                         patch('acquire_reference.subprocess.run') as build:
                     with self.assertRaises(RuntimeError):
                         ensure(root)
@@ -103,7 +129,7 @@ class Tools(unittest.TestCase):
 
     def test_existing_vulkan_environment_is_not_reselected(self):
         with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': '/recorded/environment',
-                                     'VULKAN_SDK': '/recorded/sdk'}), \
+                                     'VULKAN_SDK': '/recorded/sdk'}, clear=True), \
                 patch('vulkan_run.subprocess.run') as run:
             run.return_value.returncode = 7
             self.assertEqual(vulkan_run.run(['recorded-program', 'argument']), 7)
@@ -111,7 +137,7 @@ class Tools(unittest.TestCase):
 
     def test_optional_vulkan_run_uses_canonical_profile_and_command_status(self):
         with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': '/recorded/cpu',
-                                     'VULKAN_SDK': ''}), \
+                                     'VULKAN_SDK': ''}, clear=True), \
                 patch('vulkan_run.subprocess.run') as run:
             run.return_value.returncode = 7
             self.assertEqual(vulkan_run.run(['tester', 'argument']), 7)
@@ -131,7 +157,7 @@ class Tools(unittest.TestCase):
                 link = Path(command[1])
                 if not link.is_symlink():
                     link.symlink_to(environment)
-            with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': str(environment)}), \
+            with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': str(environment)}, clear=True), \
                     patch('job_runtime.subprocess.run', side_effect=register) as run:
                 record = retain_environment(job)
                 self.assertEqual(retain_environment(job), record)
@@ -147,7 +173,7 @@ class Tools(unittest.TestCase):
             new.mkdir()
             link = root / 'nix-environment'
             link.symlink_to(old)
-            with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': str(new)}), \
+            with patch.dict(os.environ, {'PROJECT_NIX_ENVIRONMENT': str(new)}, clear=True), \
                     patch('job_runtime.subprocess.run') as run:
                 with self.assertRaisesRegex(ValueError, 'different Nix environment'):
                     retain_environment(root)
@@ -227,7 +253,7 @@ class Tools(unittest.TestCase):
         Path('.work').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir='.work') as directory:
             root = Path(directory)
-            (root / 'tests_core.cpp').write_bytes((ensure() / 'src/tests_core.cpp').read_bytes())
+            (root / 'tests_core.cpp').write_bytes((build_source() / 'src/tests_core.cpp').read_bytes())
             (root / 'tests_other.cpp').write_text('static const double _lperm16_ratio[] = {0.5};')
             calibration, permutation = root / 'calibration.zig', root / 'permutation.zig'
             calibration.write_text('old calibration')

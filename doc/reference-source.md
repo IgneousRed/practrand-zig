@@ -14,7 +14,8 @@ source output. It preserves all 136 release files byte-for-byte. Empty Visual C
 build-output directories, which Git did not retain, are omitted from the view.
 No official release source is patched in place.
 
-Builds, full tests and explicit reference tools acquire this source when they
+The [native launcher](testing.md#native-cpu) verifies its own copy of this release
+without changing any Nix view. Nix builds, full tests and reference tools acquire the source when they
 need it. `tool/dev --eval`, dependency version checks and commands that do not
 use reference source do not acquire it. To obtain the source explicitly:
 
@@ -23,7 +24,8 @@ tool/dev python3 -B tool/acquire_reference.py
 ```
 
 The helper registers `.local/vendor/PractRand` as a persistent GC-rooted view into the
-immutable Nix source output. This directory is ignored by both repositories.
+immutable Nix source output. It also registers the verified archive as
+`.local/vendor/PractRand.zip`. Neither view is part of the public source.
 Deleting `.work` does not remove the source root. If the view is removed, the
 next consumer recreates it using the same hashes. An unexpected or mutable tree
 at that path is rejected rather than overwritten. Source output identity is

@@ -1,3 +1,8 @@
 #!/bin/sh
 set -eu
-exec "$(dirname -- "$0")/dev" check-deps "$@"
+tool=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
+if [ -z "${PROJECT_NIX_ENVIRONMENT+x}" ] && [ "$(uname -sm)" = 'Darwin arm64' ]; then
+    # Read the Nix pins without installing the retained-job compiler.
+    exec "$tool/native" run tools python3 -B nix/check_updates.py "$@"
+fi
+exec "$tool/dev" check-deps "$@"

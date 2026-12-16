@@ -194,9 +194,9 @@
       "reference_builder_sha256": "3092445c512fed0a9e437e7fa244561bc1f357273b0c0a7931159cc5b5cd3014",
       "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin\n",
       "build_command": [
-        "/Library/Developer/CommandLineTools/usr/bin/python3",
+        "python3",
         "-B",
-        "tools/build_reference.py",
+        "tool/build_reference.py",
         "<capture-work>/source",
         "--driver",
         "test/reference_classification.cpp",
@@ -262,7 +262,7 @@
       "reproduction_command": [
         "python3",
         "-B",
-        "tools/capture_reference.py",
+        "tool/capture_reference.py",
         "--output",
         ".work/reference-reproduction",
         "--last-exponent",

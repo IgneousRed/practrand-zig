@@ -154,7 +154,7 @@ and accuracy validation. No new numerical dependency was added.
 ## Normal-tail kernel provenance
 
 The rational coefficients in [normal_tail.zig](../src/normal_tail.zig) come from
-[musl's fdlibm-derived erf.c](https://git.musl-libc.org/cgit/musl/tree/src/math/erf.c),
+[musl's fdlibm-derived erf.c](https://raw.githubusercontent.com/ifduyue/musl/master/src/math/erf.c),
 read from `lib/zig/libc/musl/src/math/erf.c` in the Zig 0.17.0 installation used
 for the original audit.
 That source file has SHA-256
