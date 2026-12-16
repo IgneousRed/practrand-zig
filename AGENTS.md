@@ -8,17 +8,18 @@ discovery is not authorization to change compatibility or calibration policy.
 
 ## Build and checks
 
-Use the locked Nix environment through `tool/dev`; Vulkan is an explicit optional
-profile. Coordinate shared recipe upgrades with the `nix-deps` owner. The Zig
-version is selected by `nix/environment.nix` and `flake.lock`, never the host.
+Use the [Apple Silicon native path](doc/testing.md#native-cpu) for non-retained
+CPU/Metal builds and full verification. Use locked Nix through `tool/dev` for
+Linux, Vulkan, reference captures and retained jobs. Never rebind a retained view.
+The project owns its launchers and locks NixOS/nixpkgs directly for reproducible tool and SDK closures.
 
-Run `tool/pre-commit` before every commit. It runs the shared dependency check
+Run `tool/pre-commit` before every commit. It runs the dependency check
 and the full ReleaseFast suite, including fresh SFC16/32/64 runs through 4 GiB
 in both result modes. `test-unit` is partial validation. Report unavailable
 prerequisites or failures; do not skip reference comparisons.
 
 Use `tool/zig_run.py` for run-specific local Zig caches and automatic cleanup.
-Preserve the shared global cache. Acquire pristine upstream sources lazily through
+Preserve the shared global cache. Nix acquires pristine upstream sources lazily through
 `tool/acquire_reference.py` into `.local/vendor/PractRand`; never modify them.
 
 ## Design and integration
@@ -38,8 +39,8 @@ hardware-adaptive algorithms; distinguish measured effects from expectations.
 
 ## Destinations and release
 
-Public: `IgneousRed/practrand-zig`. Independent private records:
-`IgneousRed/practrand-zig-private`. Publish only classified `main` refs and public
+Public: `IgneousRed/practrand-zig`. Use only the separately configured
+approved companion remote for private records. Publish only classified `main` refs and public
 release tags; never local evidence, scratch or application-owned refs.
 
 `push` includes a release: increment root `VERSION` once, synchronize the CLI and

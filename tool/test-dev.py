@@ -12,26 +12,22 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-LOCK = 'nix-project-dev.lock.json'
-LAUNCHERS = ('tool/dev', 'tool/environment-exec.py')
+LOCK = 'tool/launchers.json'
+LAUNCHERS = ('tool/dev', 'tool/environment-exec.py', 'tool/native', 'tool/check-publication')
 
 
 class VendoredLauncher(unittest.TestCase):
     def test_locked_bytes_and_modes(self):
         lock = json.loads((ROOT / LOCK).read_text())
-        self.assertEqual(set(lock), {'source', 'version', 'revision', 'sha256'})
-        self.assertEqual(lock['source'], 'nix-project-dev')
-        self.assertRegex(lock['version'], r'^\d+\.\d+\.\d+$')
-        self.assertRegex(lock['revision'], r'^[0-9a-f]{40}$')
-        self.assertEqual(set(lock['sha256']), set(LAUNCHERS))
+        self.assertEqual(set(lock), set(LAUNCHERS))
         self.assertFalse((ROOT / 'tool').is_symlink())
         for name in LAUNCHERS:
             with self.subTest(name=name):
                 path = ROOT / name
                 self.assertFalse(path.is_symlink())
                 self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
-                self.assertRegex(lock['sha256'][name], r'^[0-9a-f]{64}$')
-                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), lock['sha256'][name])
+                self.assertRegex(lock[name], r'^[0-9a-f]{64}$')
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), lock[name])
 
     def test_lock_is_not_excluded_from_source_exports(self):
         self.assertTrue((ROOT / LOCK).is_file())
@@ -93,7 +89,7 @@ ln -sfn "$target" "$link"
         store.write_text('#!/bin/sh\nset -eu\nprintf "%s\\n" "$@" > "$TEST_ARGUMENTS"\n'
                          '[ "$1" = --add-root ]\nln -s "$5" "$2"\n')
         store.chmod(0o755)
-        self.exported = os.environ | {
+        self.exported = {
             'HOME': str(self.directory),
             'PATH': str(tools) + ':/usr/bin:/bin:/usr/sbin:/sbin',
             'TEST_SNAPSHOT': str(self.snapshot), 'TEST_ARGUMENTS': str(self.arguments),
@@ -158,8 +154,10 @@ ln -sfn "$target" "$link"
     def test_new_capture_retains_environment_without_replacing_existing_paths(self):
         link = self.directory / 'capture root'
         command = [str(self.project / 'tool/retain-nix-environment'), str(link)]
-        def retain():
-            return subprocess.run(command, env=self.exported, text=True, capture_output=True, timeout=10)
+        def retain(**extra):
+            return subprocess.run(command, env=self.exported | extra, text=True, capture_output=True, timeout=10)
+        self.assertEqual(retain(PROJECT_NATIVE_PROFILE='practrand-zig').returncode, 2)
+        self.assertFalse(os.path.lexists(link))
         result = retain()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(link.resolve(), self.environment)

@@ -1,0 +1,221 @@
+#!/opt/homebrew/opt/python@3.15/bin/python3 -ISB
+"""Opt-in Apple Silicon tools. Setup alone may download; run never falls back."""
+import argparse
+import errno
+import hashlib
+import json
+import os
+from pathlib import Path
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import tempfile
+from typing import NamedTuple
+import zipfile
+
+
+class Pin(NamedTuple):
+    version: str
+    url: str
+    archive: str
+    root: str
+    tree: str
+
+
+PINS = {
+    'odin': Pin(
+        'dev-2026-11a',
+        'https://github.com/odin-lang/Odin/releases/download/dev-2026-11a/odin-macos-arm64-dev-2026-11a.tar.gz',
+        'fa10eee280c8786758e3ff0b8fdd9355e1c9447b1f0b8c72764e25ee4ebc3e22',
+        'odin-macos-arm64-nightly+2026-11-03',
+        '4c806243f45c21fb0d99611608312ff9f8980add9e4e0e03893b696b9653f09e'),
+    'zig': Pin(
+        '0.17.1',
+        'https://ziglang.org/download/0.17.1/zig-aarch64-macos-0.17.1.tar.xz',
+        '75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d',
+        'zig-aarch64-macos-0.17.1',
+        'bc06b24de4aa5a001ab4ce2eb93f975cf015a42ce9608f72b1a0b20ea17a84c0'),
+    'practrand': Pin(
+        '0.96',
+        'https://downloads.sourceforge.net/project/pracrand/PractRand_0.96.zip',
+        'e4caf7fda98b2c597bbda3b576753cf5a0f6047aab837c82be370ab798a672e1',
+        'PractRand',
+        'dda54dada75efea24deb0020c44d6f3fe35dddc181d55c1cf5c3e55c1a2a96ce'),
+}
+PROFILES = {'odin': ('odin',), 'practrand-zig': ('zig', 'practrand'), 'tools': ()}
+CLT = Path('/Library/Developer/CommandLineTools')
+SDK = CLT / 'SDKs/MacOSX27.2.sdk'
+PYTHON_BIN = Path('/opt/homebrew/opt/python@3.15/bin')
+SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+
+
+def directory(parent, name, create=False):
+    path = parent / name
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    if path.is_symlink() or not path.is_dir():
+        raise ValueError(f'expected a real directory: {path}')
+    return path
+
+
+def sha256(path, mode=None):
+    if not stat.S_ISREG(path.lstat().st_mode if mode is None else mode):
+        raise ValueError(f'expected a regular file: {path}')
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
+def verify_tree(root, pin):
+    # Match the existing dev-pool Odin manifest. Never trust a cached manifest
+    # instead of checking the actual compiler, libraries and source files.
+    rows = []
+
+    def visit(folder):
+        # Path.rglob can silently skip unreadable directories.
+        for path in sorted(folder.iterdir()):
+            mode = path.lstat().st_mode
+            if stat.S_ISDIR(mode):
+                visit(path)
+            else:
+                rows.append([str(path.relative_to(root)), stat.S_IMODE(mode), sha256(path, mode)])
+
+    visit(root)
+    if hashlib.sha256(json.dumps(rows).encode()).hexdigest() != pin.tree:
+        raise ValueError(f'tree integrity failure: {root}')
+    return rows
+
+
+def archive_path(base, pin, setup, offline):
+    archives = directory(base, 'archives', setup)
+    folder = directory(archives, pin.archive, setup)
+    path = folder / pin.url.rsplit('/', 1)[1]
+    if setup and not offline and not os.path.lexists(path):
+        with tempfile.TemporaryDirectory(dir=folder) as temp:
+            download = Path(temp) / 'download'
+            subprocess.run(['/usr/bin/curl', '-q', '-fsSL', '--proto', '=https',
+                            '--max-time', '300', '-o', download, pin.url],
+                           env={'PATH': SYSTEM_PATH}, check=True)
+            if sha256(download) != pin.archive:
+                raise ValueError(f'download integrity failure: {pin.url}')
+            try:
+                os.link(download, path)
+            except FileExistsError:
+                pass  # Another setup won. Verify its bytes below.
+    if sha256(path) != pin.archive:
+        raise ValueError(f'archive integrity failure: {path}')
+    return path
+
+
+def install(base, name, pin, archive):
+    # Only fixed, digest-verified upstream archives reach extraction.
+    with tempfile.TemporaryDirectory(dir=base) as temp:
+        stage = Path(temp)
+        if archive.suffix == '.zip':
+            with zipfile.ZipFile(archive) as source:
+                for item in source.infolist():
+                    if not item.is_dir():
+                        Path(source.extract(item, stage)).chmod(0o644)
+        else:
+            with tarfile.open(archive) as source:
+                source.extractall(stage, filter='data')
+        tree = directory(stage, pin.root)
+        rows = verify_tree(tree, pin)
+        tree.rename(stage / 'toolchain')
+        manifest = {'tree_sha256': pin.tree, 'files': rows}
+        (stage / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+        try:
+            stage.rename(base / name)
+        except OSError as error:
+            # Never merge concurrent installations; recheck the winner.
+            if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
+                raise
+
+
+def provider(home, key, action, offline):
+    setup = action == 'setup'
+    base = home
+    for part in ('.local', 'share', 'dev-pool', key):
+        base = directory(base, part, setup)
+    pin = PINS[key]
+    name = f'{pin.version}-{pin.tree}'
+    if action != 'run':
+        archive = archive_path(base, pin, setup, offline)
+        if setup and not os.path.lexists(base / name):
+            install(base, name, pin, archive)
+    root = directory(directory(base, name), 'toolchain')
+    verify_tree(root, pin)
+    return root
+
+
+def environment(profile, roots, project):
+    keep = ('HOME', 'USER', 'LOGNAME', 'TMPDIR', 'LANG', 'LC_ALL', 'TERM')
+    if profile == 'tools':
+        keep += ('GH_TOKEN', 'GITHUB_TOKEN', 'GIT_INDEX_FILE')
+    env = {key: os.environ[key] for key in keep if key in os.environ}
+    env.update(PROJECT_ROOT=str(project), PROJECT_NATIVE_PROFILE=profile,
+               DEVELOPER_DIR=str(CLT), SDKROOT=str(SDK), PYTHONNOUSERSITE='1',
+               PYTHONDONTWRITEBYTECODE='1', PATH=f'{PYTHON_BIN}:{SYSTEM_PATH}')
+    if profile == 'tools':
+        # Use Apple Git directly, without the system shim's xcrun cache writes.
+        env['PATH'] = f'{PYTHON_BIN}:{CLT}/usr/bin:{SYSTEM_PATH}'
+    else:
+        compiler = roots['zig' if profile == 'practrand-zig' else 'odin']
+        env.update(PROJECT_NATIVE_ENVIRONMENT=str(compiler), PATH=f'{compiler}:{env["PATH"]}')
+        if profile == 'odin':
+            env.update(ODIN_ROOT=str(compiler), ODIN=str(compiler / 'odin'))
+        else:
+            env.update(PRACTRAND_ZIG_VERSION=PINS['zig'].version,
+                       PRACTRAND_SOURCE=str(roots['practrand']))
+    return env
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    actions = parser.add_subparsers(dest='action', required=True)
+    for action in ('setup', 'verify', 'run'):
+        sub = actions.add_parser(action)
+        sub.add_argument('profile', choices=PROFILES)
+        if action == 'setup':
+            sub.add_argument('--offline', action='store_true')
+        if action == 'run':
+            sub.add_argument('command', nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    if args.action == 'run' and not args.command:
+        parser.error('run requires an explicit command')
+    if sys.platform != 'darwin' or os.uname().machine != 'arm64':
+        parser.error('requires native arm64 macOS')
+    if sys.version_info[:3] != (3, 15, 3) or not SDK.is_dir():
+        parser.error('requires Homebrew Python 3.15.3 and CLT macOS SDK 27.2')
+    home = Path(os.environ.get('HOME', ''))
+    if not home.is_absolute() or not home.is_dir() or ':' in str(home):
+        parser.error('requires an absolute HOME directory without a PATH separator')
+    roots = {key: provider(home, key, args.action, getattr(args, 'offline', False))
+             for key in PROFILES[args.profile]}
+    if args.action != 'run':
+        if not roots:
+            print(f'Python {sys.version.split()[0]}, SDK {SDK}')
+        for key, root in roots.items():
+            print(f'{key}: {root}')
+        return
+    project = Path(__file__).resolve().parents[1]
+    env = environment(args.profile, roots, project)
+    os.chdir(project)
+    for name in ('SIGINT', 'SIGQUIT', 'SIGHUP', 'SIGTERM', 'SIGPIPE', 'SIGXFZ', 'SIGXFSZ'):
+        if hasattr(signal, name):
+            signal.signal(getattr(signal, name), signal.SIG_DFL)
+    try:
+        os.execvpe(args.command[0], args.command, env)
+    except (FileNotFoundError, PermissionError) as error:
+        print(f'native: {error}', file=sys.stderr)
+        raise SystemExit(127 if isinstance(error, FileNotFoundError) else 126)
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, subprocess.CalledProcessError, tarfile.TarError,
+            zipfile.BadZipFile) as error:
+        print(f'native: {error}', file=sys.stderr)
+        raise SystemExit(2)

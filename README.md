@@ -5,7 +5,7 @@ A Zig rewrite of the statistical RNG testing tools from
 The goal is a faster replacement with familiar commands and reports, documented
 compatibility gaps, and explicit fixes for confirmed upstream bugs.
 
-Version **0.2.4** is a working subset of PractRand 0.96. It implements the core
+Version **0.2.5** is a working subset of PractRand 0.96. It implements the core
 and Expanded batteries, stdin, direct files and built-in RNG input, raw/standard/extra folding,
 and serial or parallel execution. The original active generator, candidate,
 transform and catalog factories are available; see [built-in RNGs](doc/builtin-rngs.md).
@@ -31,9 +31,11 @@ Read the [compatibility departures](doc/departures-from-upstream.md) and
 
 ## Build and run
 
-Install [Nix](https://nixos.org/download/) once; the launcher enables flakes for
-its commands. Project compiler and dependency versions are locked by `flake.lock` and `nix/`; builds
-never select Homebrew tools or update locks implicitly. Enter the environment (or pass a command to run it directly):
+On Apple Silicon, [native setup](doc/testing.md#native-cpu) supports CPU and Metal
+builds and full statistical verification without Nix. For the workflow below,
+install [Nix](https://nixos.org/download/) once. The launcher enables flakes for
+its commands. Nix builds use `flake.lock` and `nix/` without selecting Homebrew
+tools or updating locks. Enter the environment or pass a command directly:
 
 ```sh
 ./tool/dev
@@ -52,9 +54,9 @@ The executable includes statistical kernels and calibration data. PractRand
 acquisition recipes and original fixtures are tracked; no sibling checkout, Python package
 installation or prior cache is required. Required upstream source is acquired lazily into the immutable `.local/vendor/PractRand` view; see [reference provenance](doc/reference-source.md). Native OS/GPU APIs and the locked SDK
 requirements are described in the [GPU guide](doc/gpu.md#build-and-run).
-Use the Nix environment on ARM64 macOS. The Linux recipes have only been evaluated.
-The native LLVM bundle requires macOS 26 or later. The shared
-nixpkgs revision has no native Intel-macOS environment. Application cross-targets
+The Linux recipes have only been evaluated.
+See [offline rebuilds](doc/testing.md#rebuilding-offline) after initial setup.
+The lock does not provide an Intel macOS development environment. Application cross-targets
 are retained; Linux runtime and additional GPU devices still require validation.
 
 ```sh
@@ -160,6 +162,6 @@ preserved [Sun Microsystems permission notice](LICENSES/fdlibm.txt).
 Its adaptation and source provenance are recorded in the
 [numerical policy](doc/numerical-policy.md#normal-tail-kernel-provenance).
 
-New toolchain/GPU dependencies live in the Nix store with environment GC roots.
+Locked Nix toolchains and Vulkan dependencies have persistent environment roots.
 Historical frozen experiments retain their exact dependencies in the existing
 [Vulkan runtime pool](doc/gpu.md#shared-frozen-vulkan-libraries).

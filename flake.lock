@@ -1,24 +1,5 @@
 {
   "nodes": {
-    "nix-deps": {
-      "inputs": {
-        "nixpkgs": "nixpkgs"
-      },
-      "locked": {
-        "lastModified": 1797069087,
-        "narHash": "sha256-JImrGncG6sH7Ktvdr5r32whXRngW3H9vr3zeajWsm2k=",
-        "owner": "IgneousRed",
-        "repo": "nix-deps",
-        "rev": "6033280e46530337ea0b4725a3a6ab3d351e15b2",
-        "type": "github"
-      },
-      "original": {
-        "owner": "IgneousRed",
-        "repo": "nix-deps",
-        "rev": "6033280e46530337ea0b4725a3a6ab3d351e15b2",
-        "type": "github"
-      }
-    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1795897506,
@@ -37,11 +18,7 @@
     },
     "root": {
       "inputs": {
-        "nix-deps": "nix-deps",
-        "nixpkgs": [
-          "nix-deps",
-          "nixpkgs"
-        ]
+        "nixpkgs": "nixpkgs"
       }
     }
   },

@@ -311,8 +311,8 @@ Improved statistical arithmetic uses binary64 on all targets, including G-test a
 Hamming intermediates formerly widened on x86-64. Compensated sums recover small
 addends without relying on the platform's long-double format. This trades implicit
 x86 extra precision for an explicit common arithmetic policy. It does not promise
-bit-identical platform transcendental functions. Builds and tests use the locked
-Nix toolchain without a host-compiler fallback; approved lock updates are validated by
+bit-identical platform transcendental functions. Builds and tests use the selected
+[toolchain](testing.md) without silent fallback; approved lock updates are validated by
 the numerical and reference checks using that compiler.
 
 Raw statistics, processed scores, displayed probabilities, evaluations and failure

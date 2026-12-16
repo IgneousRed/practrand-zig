@@ -1,24 +1,17 @@
 {
   description = "Locked development tools for practrand-zig";
 
-  inputs.nix-deps.url = "github:IgneousRed/nix-deps/6033280e46530337ea0b4725a3a6ab3d351e15b2";
-  inputs.nixpkgs.follows = "nix-deps/nixpkgs";
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/9de57ddbd4f8f6001f08020a2db0187e2e499888";
 
-  outputs = { nixpkgs, nix-deps, ... }:
+  outputs = { nixpkgs, ... }:
     let
       systems = [ "aarch64-darwin" "aarch64-linux" "x86_64-linux" ];
       forSystems = nixpkgs.lib.genAttrs systems;
-      pkgsFor = system: nix-deps.lib.pkgs.${system};
-      # Linux keeps this consumer's existing LLVM 23 boundary, not Odin's LLVM 22.
-      toolchainFor = system: if system == "aarch64-darwin"
-        then nix-deps.lib.toolchain.${system} else null;
+      pkgsFor = system: import nixpkgs { inherit system; };
       environmentsFor = withVulkan: forSystems (system: import ./nix/environment.nix {
         inherit withVulkan;
         pkgs = pkgsFor system;
-        toolchain = toolchainFor system;
-        nixpkgsRev = nixpkgs.rev;
-        sharedRevision = nix-deps.rev;
-        maintenance = with nix-deps.packages.${system}; [ check-deps check-publication ];
+        inherit nixpkgs;
       });
       environments = environmentsFor false;
       vulkanEnvironments = environmentsFor true;
@@ -33,6 +26,7 @@
         vulkan-sdk = environments.${system}.vulkanSdk;
         practrand-source = import ./nix/practrand.nix { pkgs = pkgsFor system; };
       });
+      dependencyChecks = forSystems (system: environments.${system}.dependencies);
       dependencyVersions = forSystems (system: environments.${system}.versions);
       vulkanDependencyVersions = forSystems (system: vulkanEnvironments.${system}.versions);
     };

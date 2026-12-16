@@ -194,15 +194,15 @@
       "reference_builder_sha256": "3092445c512fed0a9e437e7fa244561bc1f357273b0c0a7931159cc5b5cd3014",
       "compiler": "Apple clang version 21.0.0 (clang-2100.3.34.2)\nTarget: arm64-apple-darwin25.6.0\nThread model: posix\nInstalledDir: /Library/Developer/CommandLineTools/usr/bin\n",
       "build_command": [
-        "/Library/Developer/CommandLineTools/usr/bin/python3",
+        "python3",
         "-B",
-        "/Users/owner/Documents/Repositories/practrand-zig/tools/build_reference.py",
-        "/Users/owner/Documents/Repositories/practrand-zig/.work/reference-sfc-seed0-c8-fullbits-v2-20261107/source",
+        "tool/build_reference.py",
+        "<capture-work>/source",
         "--driver",
-        "/Users/owner/Documents/Repositories/practrand-zig/test/reference_classification.cpp",
+        "test/reference_classification.cpp",
         "--tools",
         "--output",
-        "/Users/owner/Documents/Repositories/practrand-zig/.work/reference-sfc-seed0-c8-fullbits-v2-20261107/bin/classification"
+        "<capture-work>/bin/classification"
       ],
       "build_flags": [
         "-O3",
@@ -258,13 +258,13 @@
       "last_exponent": 40,
       "weight": "normalized by the original reporter in original result order",
       "numbers": "binary64 values round-tripped through %.17g; nonfinite values use strings",
-      "work_directory": "/Users/owner/Documents/Repositories/practrand-zig/.work/reference-sfc-seed0-c8-fullbits-v2-20261107",
+      "work_directory": "<capture-work>",
       "reproduction_command": [
         "python3",
         "-B",
-        "tools/capture_reference.py",
+        "tool/capture_reference.py",
         "--output",
-        "/Users/owner/Documents/Repositories/practrand-zig/test/reference-results/practrand-0.96",
+        ".work/reference-reproduction",
         "--last-exponent",
         "38"
       ]

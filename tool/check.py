@@ -7,11 +7,9 @@ import subprocess
 import sys
 import tempfile
 
-from job_runtime import active_environment
-from acquire_reference import ensure
+from acquire_reference import build_source
 
-active_environment()
-upstream = ensure()
+upstream = build_source()
 
 for path in sorted([*Path('tool').glob('*.py'), *Path('test').glob('*.py'), *Path('nix').rglob('*.py')]):
     ast.parse(path.read_text(), filename=str(path))

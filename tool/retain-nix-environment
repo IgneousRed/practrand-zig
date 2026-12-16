@@ -8,6 +8,7 @@ fail() {
 }
 
 [ "$#" -eq 1 ] || fail 'usage: tool/retain-nix-environment NEW_CAPTURE_ROOT_LINK'
+[ -z "${PROJECT_NATIVE_PROFILE+x}${PROJECT_NATIVE_ENVIRONMENT+x}" ] || fail 'native commands cannot retain jobs'
 [ -n "${PROJECT_NIX_ENVIRONMENT:-}" ] || fail 'run the capture through tool/dev first'
 case "$PROJECT_NIX_ENVIRONMENT" in
     /*) ;;

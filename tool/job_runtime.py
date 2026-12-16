@@ -5,11 +5,28 @@ from pathlib import Path
 import shutil
 import subprocess
 
-DEFAULT_INSTALL = Path(__file__).resolve().parents[1] / '.work/install'
+ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_INSTALL = ROOT / '.work/install'
 DEFAULT_TESTER = DEFAULT_INSTALL / 'bin/RNG_test'
 
 
+def native_cpu():
+    """Identify the verified, non-retained Apple Silicon build profile."""
+    env = os.environ
+    if 'PROJECT_NATIVE_ENVIRONMENT' not in env and 'PROJECT_NATIVE_PROFILE' not in env:
+        return False
+    compiler = Path(env.get('PROJECT_NATIVE_ENVIRONMENT', ''))
+    if ('PROJECT_NIX_ENVIRONMENT' in env or env.get('PROJECT_NATIVE_PROFILE') != 'practrand-zig'
+            or env.get('PROJECT_ROOT') != str(ROOT) or not compiler.is_absolute()
+            or shutil.which('zig') != str(compiler / 'zig')
+            or not Path(env.get('PRACTRAND_SOURCE', '')).is_absolute()):
+        raise SystemExit('Invalid or mixed environment; use ./tool/native run practrand-zig')
+    return True
+
+
 def active_environment():
+    if native_cpu():
+        raise SystemExit('This operation requires the locked Nix environment; use ./tool/dev')
     environment = os.environ.get('PROJECT_NIX_ENVIRONMENT')
     if not environment or not Path(environment).is_absolute():
         raise SystemExit('Run this tool through ./tool/dev with the locked Nix environment')

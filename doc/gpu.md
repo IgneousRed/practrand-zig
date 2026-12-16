@@ -40,12 +40,14 @@ and SDK are separate lazy flake outputs; neither is realized by a CPU build.
 The optional environment supplies the SDK layout selected by `VULKAN_SDK` and
 retains its own GC root. Newly captured jobs retain that complete environment;
 existing frozen environments and explicitly recorded SDKs are not reselected.
-On ARM64 macOS, [the SDK derivation](../nix/lunarg-sdk.nix) preserves LunarG
-1.4.363.1, including its shader compiler, MoltenVK and KosmicKrisp. It verifies
-the official archive checksum and uses copy-only installation inside the Nix
-store, without writing system-wide SDK files. Copy-only extraction and 77 hardware
-checks per driver passed in the locked environment on ARM64 macOS, using both
-MoltenVK and KosmicKrisp. A short Expanded run matched all 135 displayed CPU rows.
+On ARM64 macOS, [the SDK derivation](../nix/lunarg-sdk.nix) uses LunarG
+1.4.370.0 in copy-only mode, without writing system-wide SDK files.
+[This release](https://vulkan.lunarg.com/doc/view/1.4.370.0/mac/release_notes.html)
+requires macOS 26 or later for KosmicKrisp and makes MoltenVK optional.
+The recipe installs the matching [Khronos MoltenVK 1.4.2](https://github.com/KhronosGroup/MoltenVK/releases/tag/v1.4.2)
+dynamic driver separately and adjusts its manifest to the SDK library layout.
+Both official archives are checksum-verified and retained offline. The installed
+view omits unused top-level static archives.
 
 Linux retains the shared catalog's Vulkan headers/loader and SPIRV-Tools
 SDK 1.4.363.0 sources and shaderc 2026.1. These have evaluation-only coverage;
@@ -234,8 +236,16 @@ These checks do not measure performance.
 With either GPU build option, `test` includes the selected hardware checks alongside the normal
 full suite. `check` also compiles the C backend with warnings treated as errors,
 compiles the shader and validates its SPIR-V. Without the option, the ordinary
-CPU suite remains usable without GPU dependencies. For Vulkan SDK validation diagnostics,
-set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation` in the activated environment.
+CPU suite remains usable without GPU dependencies.
+
+For validation diagnostics, set `VK_INSTANCE_LAYERS=VK_LAYER_KHRONOS_validation`
+when running a Vulkan executable directly. With MoltenVK 1.4.2, the SDK 1.4.370.0
+layer warns that the driver-advertised `VK_KHR_portability_subset` is unknown.
+The layer writes to stdout, which can stall Zig's test protocol. To diagnose
+this combination, run `zig build test-gpu -Dvulkan=true --verbose` inside
+`./tool/vulkan bash` with a run-specific `--cache-dir` and the layer unset.
+Before cleaning that cache, run the printed test executable on its own with
+the layer enabled, omitting Zig's `--listen=-` and other runner arguments.
 See [testing](testing.md) for the full-suite and frozen-input contracts.
 
 ## Native Metal backend

@@ -76,16 +76,6 @@ cleanup() {
         wait "$child" 2>/dev/null || true
     fi
     rm -rf "$staging" || return 0
-    # Release this invocation's root before notifying the optional host worker.
-    # Concurrent completions share one empty marker until the worker takes it.
-    case "${HOME:-}" in
-        /*)
-            queue="$HOME/.local/state/nix/gc-requests"
-            if [ -d "$queue" ] && ! mkdir -p "$queue/pending" 2>/dev/null; then
-                printf '%s\n' "dev: warning: could not queue Nix cleanup in $queue" >&2 || true
-            fi
-            ;;
-    esac
 }
 forward_signal() {
     trap '' HUP INT TERM
