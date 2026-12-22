@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess
 from acquire_reference import ensure
+from reference_fixtures import compiler_identity
 
 ROOT = Path(__file__).resolve().parents[1]
 BYTES = 4099
@@ -81,7 +82,7 @@ def main():
               'reference_executable_sha256': hashlib.sha256(binary.read_bytes()).hexdigest(),
               'driver_sha256': hashlib.sha256((ROOT / 'test/reference_rngs.cpp').read_bytes()).hexdigest(),
               'driver_source': (ROOT / 'test/reference_rngs.cpp').read_text(),
-              'compiler': subprocess.check_output(['clang++', '--version'], text=True),
+              'compiler': compiler_identity(subprocess.check_output(['clang++', '--version'], text=True)),
               'architecture': options.architecture, 'optimization': '-O3, no fast math',
               'factory_names': factories,
               'source_sha256': {str(path.relative_to(upstream)): hashlib.sha256(path.read_bytes()).hexdigest()

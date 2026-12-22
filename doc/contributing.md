@@ -1,10 +1,5 @@
 # Contributing
 
-The repository's contributor rules are in this document and [testing](testing.md).
-Build, test and maintenance work requires no installed agent skills, private
-conversation history or T3 Code setup. Personal tools may assist the workflow;
-the repository remains the authority for its requirements.
-
 ## Build and verification
 
 For Apple Silicon builds and full checks, see [native CPU](testing.md#native-cpu).

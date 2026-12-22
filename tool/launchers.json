@@ -2,6 +2,6 @@
   "tool/dev": "1ac0d05def85bf7f3fa534e0f3c7a3e934900da80556fb22618aa3aac95e4b26",
   "tool/environment-exec.py": "28dd37f22149d68bf1f2954df4926a6888b126c37a62ff9e2086b0b0c8768c56",
   "tool/native": "027d42e92c86b1cbaa1791033745e7f9d1e701b3a9300c0e1515698cb5d3d32e",
-  "tool/check-publication": "86b6ec6b2e96c04f4c91c64c580fd18118236f961737b3ecf0a25352ba861eb2",
+  "tool/check-publication": "50fd51703e5ccdff7aad94cbab99239f096bf4e863769c4412d5fcc684ce58f5",
   "tool/darwin.py": "701f8dbb74e4551cdd3d7010b42e7995e6dc6c1be638e7b5d675024c767626bc"
 }

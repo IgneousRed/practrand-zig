@@ -18,6 +18,10 @@ LEGACY_ROOTS = {'docs', 'tests', 'scripts', 'notes', 'todo', 'rework'}
 SECRET = re.compile(rb'-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----|'
                     rb'gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|'
                     rb'AKIA[0-9A-Z]{16}')
+# Allow portable examples and shared system directories, not account-specific paths.
+PERSONAL_PATH = re.compile(
+    rb'(?:/Users/|/home/)(?!(?:me|example|public|shared)/)[\w.-]+/'
+    rb'|(?:~|\$(?:HOME|\{HOME\}))/\.(?:agents|codex|claude|t3)/', re.I)
 
 
 def git(root, *arguments):
@@ -132,6 +136,8 @@ def audit(root, revision=None):
             data = read_blob(batch, oid)
             if SECRET.search(data):
                 errors.append(path + ': possible secret')
+            if PERSONAL_PATH.search(data.replace(b'\\', b'/').replace(b'//', b'/')):
+                errors.append(path + ': personal machine path')
             if mode == b'120000':
                 links[PurePosixPath(path)] = PurePosixPath(data.decode('utf-8', errors='surrogateescape'))
             if path in ('.gitignore', '.gitattributes'):

@@ -18,6 +18,41 @@ def report(rows, exponent=10):
 
 
 class Fixtures(unittest.TestCase):
+    def test_export_keeps_resume_paths_local(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'capture'
+            source.mkdir()
+            output = root / 'reference.json'
+            home = '/Users/example'
+            work = home + '/build'
+            record = dict(work_directory=work,
+                          build_command=[home + '/python', '-B', home + '/tool/build_reference.py',
+                                         work + '/source', '--driver', work + '/classification.cpp'],
+                          reproduction_command=['python3', '-B', 'tool/capture_reference.py',
+                                                '--output', home + '/capture', '--last-exponent', '38'],
+                          compiler=f'clang version 23\nInstalledDir: {home}/bin\nConfiguration file: {home}/clang.cfg\n')
+            provenance = source / 'provenance.json'
+            native = {'SDKROOT': home + '/sdk', home + '/bin/clang': 'digest'}
+            (source / 'native-environment.json').write_text(json.dumps(native) + '\n')
+            original = json_bytes(dict(record, native_environment=native))
+            provenance.write_bytes(original)
+            concatenate(source, output)
+            self.assertEqual(provenance.read_bytes(), original)
+            self.assertNotIn(home, output.read_text())
+            records = json.loads(output.read_bytes())['records']
+            self.assertNotIn('native-environment.json', records)
+            exported = records['provenance.json']
+            self.assertEqual(exported['compiler'], 'clang version 23\n')
+            self.assertIn('<capture-work>/source', exported['build_command'])
+            self.assertEqual(exported['native_tool_sha256'], {'clang': 'digest'})
+
+            output.unlink()
+            (source / 'run.json').write_bytes(json_bytes({'capture_error': 'missing ' + home + '/binary'}))
+            with self.assertRaisesRegex(ValueError, 'home directory'):
+                concatenate(source, output)
+            self.assertFalse(output.exists())
+
     def test_concatenation_preserves_original_hashes_and_requires_accepted_manifest(self):
         Path('.work').mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir='.work') as directory:

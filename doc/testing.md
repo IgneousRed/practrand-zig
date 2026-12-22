@@ -576,10 +576,14 @@ and their normal `seed()` warmup. Three single-threaded cases run concurrently,
 using Expanded, extra folding and full reports at every power of two from 2^10
 through the selected limit. The default reproduction limit is 2^38 bytes.
 Ordinary statistical failures do not stop a case. Capture staging stays under
-`.work/`; the second command concatenates all staged JSON records into one fresh
-file and refuses to replace an existing output. A new capture must be reviewed
-and its summary explicitly accepted with checkpoint hashes before it can be used
-by the fixture comparator. Concatenation does not grant acceptance.
+`.work/`. The second command writes a fresh file without replacing existing
+output. It normalizes paths in provenance and leaves resume metadata in the
+staging directory. If diagnostics still contain home paths, export fails rather
+than rewriting evidence. Checkpoint contents and hashes are unchanged.
+A new capture must be reviewed and its summary explicitly accepted with checkpoint
+hashes before it can be used by the fixture comparator. Concatenation does not
+grant acceptance.
+
 On Apple Silicon, new captures record the verified content-addressed tool and
 source paths plus hashes of the compiler, linker, Python, archiver and SDK settings
 in `native-environment.json`. Keep the selected tools installed: the identity

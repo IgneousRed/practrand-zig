@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+from reference_fixtures import compiler_identity
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('reference', type=Path)
@@ -40,7 +41,7 @@ fixture = dict(format_version=1, reference_version='0.96', bytes=4099,
                seed='0', input_path=str(input_path), input_sha256=hashlib.sha256(data).hexdigest(),
                provenance=dict(reference_sha256=hashlib.sha256(args.reference.read_bytes()).hexdigest(),
                                driver_source=Path('test/reference_rngs.cpp').read_text(),
-                               compiler=subprocess.check_output(['clang++', '--version'], text=True),
+                               compiler=compiler_identity(subprocess.check_output(['clang++', '--version'], text=True)),
                                build='python3 -B tool/build_reference.py --driver test/reference_rngs.cpp --output REFERENCE',
                                archive_sha256='e4caf7fda98b2c597bbda3b576753cf5a0f6047aab837c82be370ab798a672e1',
                                architecture='x86_64', seed_api='seed(low64,high64)',

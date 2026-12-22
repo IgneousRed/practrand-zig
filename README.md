@@ -124,10 +124,8 @@ run `./tool/pre-commit`. It runs Zig and Python checks and fresh SFC16/32/64 com
 both result modes through 4 GiB against durable original-reference JSON fixtures.
 It neither executes the original tester nor regenerates baselines. The vendored
 release stays unchanged. See [testing](doc/testing.md) for prerequisites, limits, and isolated
-checks. See the
-[state and computation boundaries](doc/architecture.md),
-[contributor guidance](doc/contributing.md), and [testing requirements](doc/testing.md) for ongoing work.
-Required project rules are included in the repository; installed agent skills are optional.
+checks. For ongoing work, see the [contributor guidance](doc/contributing.md)
+and [state and computation boundaries](doc/architecture.md).
 
 The standalone [SFC8 generator](tool/sfc8.c) uses fixed right shift **1**,
 left shift **3**, and rotate left **4**. It seeds all four words equally and
