@@ -31,28 +31,26 @@ Read the [compatibility departures](doc/departures-from-upstream.md) and
 
 ## Build and run
 
-On Apple Silicon, [native setup](doc/testing.md#native-cpu) supports CPU and Metal
-builds and full statistical verification without Nix. For the workflow below,
-install [Nix](https://nixos.org/download/) once. The launcher enables flakes for
-its commands. Nix builds use `flake.lock` and `nix/` without selecting Homebrew
-tools or updating locks. Enter the environment or pass a command directly:
+On Apple Silicon, follow the [native prerequisites](doc/testing.md#native-cpu)
+and run `./tool/native setup practrand-zig` once. For Vulkan, also run
+`./tool/vulkan --setup`. CPU, Metal, Vulkan and the reference tools run without
+Nix on this host. Linux uses [Nix](https://nixos.org/download/) and the project
+lock; its launcher enables flakes for its own commands.
+
+Enter the development environment, or pass a command directly:
 
 ```sh
 ./tool/dev
 ```
 
-Run the commands below inside that shell. The launcher works from Git checkouts
-and source archives, stages only declared Nix inputs, and keeps dependencies in
-`/nix/store` with a local GC root. Writable builds and captures remain outside
-the store. It reports a missing Nix prerequisite rather than installing another
-package manager. Compiler changes require an explicit lock update followed by the
-[full verification suite](doc/testing.md#full-test-suite).
-The default environment excludes Vulkan; enabling its build option through the
-Zig runner selects the [optional Vulkan environment](doc/gpu.md#build-and-run).
+Run the commands below inside that shell. Compiler changes require an explicit
+pin update followed by the [full verification suite](doc/testing.md#full-test-suite).
+The default environment excludes Vulkan. Enabling its build option selects
+the [optional Vulkan environment](doc/gpu.md#build-and-run).
 
 The executable includes statistical kernels and calibration data. PractRand
 acquisition recipes and original fixtures are tracked; no sibling checkout, Python package
-installation or prior cache is required. Required upstream source is acquired lazily into the immutable `.local/vendor/PractRand` view; see [reference provenance](doc/reference-source.md). Native OS/GPU APIs and the locked SDK
+installation or prior cache is required. For the verified upstream source location see [reference provenance](doc/reference-source.md). Native OS/GPU APIs and the locked SDK
 requirements are described in the [GPU guide](doc/gpu.md#build-and-run).
 The Linux recipes have only been evaluated.
 See [offline rebuilds](doc/testing.md#rebuilding-offline) after initial setup.
@@ -119,14 +117,10 @@ Metal is preferred on macOS. CPU remains the default. The [GPU guide](doc/gpu.md
 
 ## Verification and development
 
-Before every commit, check for newer dependencies without changing locks and
-run the full local suite:
-
-```sh
-./tool/pre-commit
-```
-
-The full suite runs Zig and Python checks and fresh SFC16/32/64 comparisons in
+Choose [checks by impact](doc/testing.md#choose-checks-by-impact). Use `test-reports`
+for reporting-only changes with unchanged computation. For releases and changes
+that can affect generators, reference inputs, comparisons or computed results,
+run `./tool/pre-commit`. It runs Zig and Python checks and fresh SFC16/32/64 comparisons in
 both result modes through 4 GiB against durable original-reference JSON fixtures.
 It neither executes the original tester nor regenerates baselines. The vendored
 release stays unchanged. See [testing](doc/testing.md) for prerequisites, limits, and isolated
@@ -162,6 +156,5 @@ preserved [Sun Microsystems permission notice](LICENSES/fdlibm.txt).
 Its adaptation and source provenance are recorded in the
 [numerical policy](doc/numerical-policy.md#normal-tail-kernel-provenance).
 
-Locked Nix toolchains and Vulkan dependencies have persistent environment roots.
 Historical frozen experiments retain their exact dependencies in the existing
 [Vulkan runtime pool](doc/gpu.md#shared-frozen-vulkan-libraries).

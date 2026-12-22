@@ -488,9 +488,11 @@ static int count(void *raw, uint32_t kind, const uint8_t *input, size_t bytes,
     if (kind != 0 && kind != 2) { snprintf(error, error_size, "invalid counter kind"); return -1; }
     if (prepare_count(t, input, bytes, kind == 2 ? lookup : NULL, error, error_size)) return -1;
     const uint32_t bins = kind == 0 ? mod3_bins : dc7_bins;
+    // Keep the legacy six-level Mod3 tile: narrower tiles can slow structured inputs.
+    const uint32_t mod3_tile = mod3_layers == 6 ? 64u : t->count_tile;
     CountParameters p = {.bytes = (uint32_t)bytes, .odd = odd, .mask = mask,
         .layers = kind == 0 ? mod3_layers : 1,
-        .tile = kind == 2 ? 128 : 64};
+        .tile = kind == 2 ? 2 * t->count_tile : mod3_tile};
     if (begin_count(t, bytes + (kind ? dc7_lookup_bytes : 0), bins * p.layers, error, error_size)) return -1;
     record_count(t, p, initial, warmup);
     const VkDeviceSize words = kind == 0 ? mod3_result_words(bytes, p.layers) : dc7_bins;

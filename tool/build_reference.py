@@ -7,13 +7,13 @@ import platform
 import subprocess
 import tempfile
 
-from job_runtime import active_environment, retain_environment
+from job_runtime import active_environment, native_dev, retain_environment
 from acquire_reference import ensure
 
 DEFAULT_JOBS = 4
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('source', type=Path, nargs='?',
-                    help='explicit isolated source, otherwise acquire the pinned .local/vendor/PractRand view')
+                    help='explicit isolated source, otherwise verify the pinned PractRand source')
 parser.add_argument('--output', type=Path, default=Path('.work/validation/reference-values'))
 parser.add_argument('--driver', type=Path, default=Path(__file__).resolve().parent.parent / 'test/reference_values.cpp',
                     help='isolated C++ driver (default: test/reference_values.cpp)')
@@ -23,12 +23,12 @@ parser.add_argument('--jobs', type=int, default=DEFAULT_JOBS)
 args = parser.parse_args()
 environment = active_environment()
 if args.jobs < 1: parser.error('--jobs must be positive')
-environment_directory = args.output.with_name(args.output.name + '-nix')
+environment_directory = args.output.with_name(args.output.name + ('-native' if native_dev() else '-nix'))
 existing_outputs = [args.output]
 if args.tools:
     existing_outputs += [args.output.parent / name for name in ('RNG_test', 'RNG_output')]
 if any(path.exists() for path in existing_outputs) and not environment_directory.exists():
-    parser.error('preserve historical executables; select a fresh --output directory for a Nix build')
+    parser.error('preserve historical executables; select a fresh --output directory for a new build')
 retain_environment(environment_directory)
 source = args.source.resolve() if args.source is not None else ensure().resolve()
 files = sorted([*source.glob('src/*.cpp'), *source.glob('src/RNGs/*.cpp'), *source.glob('src/RNGs/other/*.cpp')])

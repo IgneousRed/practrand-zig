@@ -4,8 +4,10 @@ pub fn build(b: *std.Build) void {
     const using_native = env.get("PROJECT_NATIVE_ENVIRONMENT") != null;
     if (using_native == (env.get("PROJECT_NIX_ENVIRONMENT") != null))
         @panic("select exactly one environment through tool/dev or tool/native");
-    if (using_native and !std.mem.eql(u8, env.get("PROJECT_NATIVE_PROFILE") orelse "", "practrand-zig"))
-        @panic("expected the practrand-zig native profile");
+    const profile = env.get("PROJECT_NATIVE_PROFILE") orelse "";
+    const native_dev = std.mem.eql(u8, profile, "practrand-dev");
+    if (using_native and !native_dev and !std.mem.eql(u8, profile, "practrand-zig"))
+        @panic("expected a practrand native profile");
     const expected_zig = b.graph.environ_map.get("PRACTRAND_ZIG_VERSION") orelse
         @panic("locked Zig version metadata is missing");
     if (!std.mem.eql(u8, @import("builtin").zig_version_string, expected_zig))
@@ -15,7 +17,7 @@ pub fn build(b: *std.Build) void {
     const legacy_metal = b.option(bool, "metal-fpf", "Compatibility alias for -Dmetal=true") orelse false;
     const metal = b.option(bool, "metal", "Build the native Metal compute backend (macOS)") orelse legacy_metal;
     const vulkan = b.option(bool, "vulkan", "Build the optional Vulkan libraries and hardware checks") orelse false;
-    if (using_native and vulkan) @panic("Vulkan requires tool/dev --profile vulkan");
+    if (using_native and !native_dev and vulkan) @panic("Vulkan requires tool/dev --profile vulkan");
     const upstream = if (using_native)
         b.graph.cwdRelativePath(env.get("PRACTRAND_SOURCE") orelse @panic("missing native PractRand source"))
     else

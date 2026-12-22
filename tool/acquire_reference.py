@@ -5,7 +5,7 @@ import os
 import platform
 import subprocess
 
-from job_runtime import active_environment, native_cpu
+from job_runtime import active_environment, native_cpu, native_dev
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,8 +26,10 @@ def native_source():
 
 
 def ensure(root=ROOT):
-    """Reference capture and retained jobs always use the original Nix view."""
+    """Obtain the exact source from the current developer environment."""
     active_environment()
+    if native_dev():
+        return native_source()
     root = Path(root).resolve()
     machine = platform.machine().lower()
     architecture = {'arm64': 'aarch64', 'aarch64': 'aarch64',
@@ -65,7 +67,7 @@ def ensure(root=ROOT):
 
 
 def build_source():
-    """Select verified build inputs without allowing native capture or retention."""
+    """The basic native build does not need a retained environment."""
     return native_source() if native_cpu() else ensure()
 
 

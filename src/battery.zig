@@ -1790,12 +1790,12 @@ fn mergeGpuDc7(t: *Distribution(9, 0, true), input: []const u8, delta: []const u
     const D = Distribution(9, 0, true);
     mergeGpuCounts(t.counts, delta[0..D.count_bins]);
     mergeGpuCounts(t.odd_counts, delta[D.count_bins..]);
-    const begin = input.len -| 9;
-    var index: u32 = if (begin == 0) t.index else 0;
-    for (input[begin..]) |value| index = ((index & D.mask) << 1) | D.lookup[value];
+    // Whole 1 KiB GPU blocks exhaust warmup, replace the nine-symbol
+    // history and leave the entering odd/even phase unchanged.
+    var index: u32 = 0;
+    for (input[input.len - 9 ..]) |value| index = ((index & D.mask) << 1) | D.lookup[value];
     t.index = index;
-    t.warmup -= @intCast(@min(input.len, t.warmup));
-    if (input.len & 1 != 0) t.odd = !t.odd;
+    t.warmup = 0;
 }
 pub fn gpuDc7(t: *Distribution(9, 0, true), bytes: []const u8, device: *Gpu) !void {
     var offset: usize = 0;
@@ -1847,7 +1847,8 @@ fn mergeGpuMod3(t: *Modulo3(0), input: []const u8, delta: []const u32, layers: u
         t.warmup[level] -= @intCast(@min(symbols, t.warmup[level]));
         if (level >= 4) {
             t.odd[level] = false;
-            t.saved[level] = gpuTrit(input[input.len - 2 * group ..][0..group]);
+            // The penultimate trit is already the second base-three digit.
+            t.saved[level] = @intCast((index / 3) % 3);
         }
     }
     // Match the existing deferred phase/scale transition at the END of a call.

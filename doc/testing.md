@@ -4,9 +4,9 @@
 
 For local CPU work on Apple Silicon, use Homebrew Python 3.15.3 at
 `/opt/homebrew/opt/python@3.15` and Apple Command Line Tools with macOS SDK 27.2.
-Full checks also require Homebrew LLVM and LLD 23.1.7. Check formula versions
+Full checks and `tool/dev` also require Homebrew LLVM and LLD 23.1.8. Check formula versions
 before installing missing tools with `brew install python@3.15 llvm lld`.
-Run from the project root outside the Nix shell:
+Run from the project root:
 
 ```sh
 ./tool/native setup practrand-zig
@@ -17,7 +17,7 @@ Run from the project root outside the Nix shell:
 Only setup downloads missing archives. Add `--offline` to setup to require
 cached archives. Each run verifies the pinned Zig 0.17.1 and pristine PractRand
 0.96 trees in `~/.local/share/dev-pool`. The build reads that source directly.
-It does not change the Nix source link or use the shared Zig cache.
+This basic profile uses an isolated Zig cache. For developer commands, use `./tool/dev`.
 
 Use `build test-fpf64` for the independent scoring check or `build` to install
 under `.work/native-install`. For Metal, add `-Dmetal=true` to the build or use
@@ -30,62 +30,50 @@ To run the full statistical suite without Nix after setup:
 ./tool/native run practrand-zig python3 -B tool/zig_run.py build test -Doptimize=ReleaseFast
 ```
 
-The separate online dependency check needs Nix to read the catalog pins.
-On Apple Silicon, `./tool/pre-commit` runs the same full ReleaseFast test graph
-through the native launcher, including all six fresh 4 GiB comparisons. Homebrew
-Clang compiles the SFC input generator and checks the original x86-64 C++ drivers.
-No missing native tool is silently replaced. Use `./tool/dev ./tool/pre-commit`
-to explicitly test the locked Nix environment. Vulkan, Linux, retained jobs and
-reference captures still use Nix; do not run those workflows inside a native command.
+On Apple Silicon, `./tool/pre-commit` runs the full ReleaseFast graph through
+the native launcher. Use `./tool/dev` for the developer shell, explicit reference
+captures, retained jobs and cross-target builds. This selects the same Zig and
+PractRand trees, Homebrew LLVM/LLD and the system SDK. Reference builds target
+x86-64 by default; running them requires Rosetta on Apple Silicon. For Vulkan,
+first run `./tool/vulkan --setup` (see [GPU setup](gpu.md#build-and-run)).
 
-## Locked Nix workflow
+## Developer environment
 
-Run the remaining commands from the repository root inside `./tool/dev bash`
-unless otherwise indicated. The project pins [NixOS/nixpkgs](https://github.com/NixOS/nixpkgs)
-directly in [flake.lock](../flake.lock). No other flake input or checkout is needed.
-The macOS ARM64 and Linux ARM64/x86-64 environments use Zig 0.17.1, Clang/LLVM
-23.1.5, Python 3.15.2 and Git 2.56.1. Zig retains its own embedded backend.
-The Darwin reference compiler now uses the catalog's LLVM 23 package in place of
-the previous custom 23.1.7 build. The SDK 14.4 headers and system libc++ link
-stubs from SDK 27 remain separate from Zig's built-in libraries. Linux targets
-have been evaluated only. Native Linux execution and numerical parity are unverified.
+Run the remaining commands in `./tool/dev` unless otherwise indicated.
+The reference builder uses a private snapshot of the official [source](reference-source.md)
+and includes the math and allocation headers required by upstream. Start with
+a fresh output destination. Library cache identity includes the build environment.
 
-Explicit reference builds also require the locked archive tools. New reference
-executables use fresh destinations and retain their environment; their library
-cache identity includes the full environment store path.
-Reference builds and source checks explicitly include the standard math and
-allocation headers required by upstream headers, preserving frozen driver bytes.
-The unchanged official reference used for explicit baseline capture is in
-the lazily acquired `.local/vendor/PractRand` view; see [provenance](reference-source.md).
-
-For environment evaluation without building dependencies, use the launcher's
-declared-input staging:
+Linux ARM64/x86-64 uses [NixOS/nixpkgs](https://github.com/NixOS/nixpkgs) via
+[flake.lock](../flake.lock): Zig 0.17.1, LLVM 23.1.5, Python 3.15.2 and Git
+2.56.1. Linux evaluation is not runtime coverage. On Linux, use the launcher's
+declared inputs instead of evaluating a populated checkout:
 
 ```sh
-./tool/dev --eval packages.aarch64-darwin.dev-environment.drvPath --raw --option allow-import-from-derivation false
+./tool/dev --eval packages.x86_64-linux.dev-environment.drvPath --raw --option allow-import-from-derivation false
 ```
-
-Select the supported host attribute needed. Avoid direct flake references to a
-populated checkout: they can copy ignored captures and environments into the store.
 
 ## Rebuilding offline
 
-While connected, run `./tool/dev python3 -B tool/acquire_reference.py` once.
-For Vulkan, also run `./tool/vulkan true`. The project roots the compiler
-environment and its pinned catalog, the original source and ZIP, and, on
-macOS when selected, the Vulkan SDK and both driver/SDK archives. Keep `.local/` and the
-store intact. Cleaning build outputs does not require repeating setup.
+On Apple Silicon, keep the system and Homebrew prerequisites and the verified
+archives and tools under `~/.local/share/dev-pool`. Cleaning build outputs
+does not require a download. To recheck setup with no downloads:
 
-To check the same host and target without substitutes or new Nix builds:
+```sh
+./tool/native setup practrand-zig --offline
+./tool/vulkan --setup --offline  # only for a previously selected Vulkan SDK
+```
+
+On Linux run `./tool/dev python3 -B tool/acquire_reference.py` once while
+connected, and `./tool/vulkan true` if needed. Keep the store and local roots.
+To verify the same target without substitutes or new Nix builds:
 
 ```sh
 NIX_CONFIG='substitute = false
 max-jobs = 0' ./tool/dev python3 -B tool/zig_run.py build test-zig -j2
 ```
 
-The standalone Apple Silicon path instead keeps both verified archives and
-expanded trees in the user pool. Reuse its normal run command offline.
-Dependency update checks and publishing still require network access.
+Only upstream update discovery and remote publication require network access.
 
 ## Launcher maintenance
 
@@ -95,7 +83,7 @@ here under the [included MIT notice](../LICENSES/launchers.txt). Review changes
 and update [the local digest manifest](../tool/launchers.json) together.
 `python3 -B tool/test-dev.py` checks file hashes and modes offline, private-path
 exclusion, profile selection, input forwarding and capture root retention.
-The Nix launcher keeps active and last-selected roots in `.local/nix/`.
+The Linux launcher keeps active and last-selected roots in `.local/nix/`.
 A new checkout recreates them from the public lock. Existing retained jobs keep
 their old store paths. The dependency checker queries public upstream metadata
 without rewriting the lock or requiring a GitHub token.
@@ -111,16 +99,71 @@ or interrupted runs; remove checkout `.zig-cache` too if used. Preserve source,
 logs, results, the shared global cache and other runs' caches.
 Direct Zig invocations must supply and clean their own run-specific `--cache-dir`.
 
+## Choose checks by impact
+
+Cover affected behavior and callers. Reuse results only for unchanged inputs and
+environments. Report which checks ran, any failures and remaining gaps.
+
+| Change | Focused verification |
+| --- | --- |
+| Documentation or shell instructions | Check affected links, commands and shell syntax. |
+| Python tools | Run the matching module, e.g. `python3 -B -m unittest discover -s test -p test_tools.py`. |
+| Launcher or pins | Check locked evaluation for affected targets and run `python3 -B tool/test-dev.py` for launcher hashes, modes and bootstrap behavior. |
+| Zig internals | `python3 -B tool/zig_run.py build test-zig -Doptimize=ReleaseFast` runs the tests rooted at `src/tests.zig`. |
+| Specific behavior | Substitute `test-input`, `test-entropy`, `test-seed`, `test-reports` or `test-fpf64` for `test-zig`. For [`test-gpu`](#optional-vulkan-checks), enable the affected backend. |
+
+For wider changes, use `check` for source checks or [`test-unit`](#checks-without-long-parity-runs)
+for the combined bounded suite. These and the focused checks are partial coverage.
+For reporting-only changes, use `test-reports` and affected CLI checks when the
+diff shows computation, reference inputs and parity comparisons are unchanged.
+If generators, reference inputs, comparisons or computed results could change,
+run the [full suite](#full-test-suite) with `./tool/pre-commit`. Every release
+requires the full suite. Include affected hardware checks separately.
+
+## Dependency checks
+
+Run these from the source tree with Python 3.9 or later, before setup if desired:
+
+```sh
+./tool/check-deps --offline
+./tool/check-deps          # explicit maintenance and releases
+```
+
+Both check the launcher digests and executable bits, the flake revision and hash
+format, and agreement between native and Nix pins for Zig, PractRand and the
+optional Vulkan stack. Neither activates a compiler, evaluates Nix, installs
+tools or rewrites pins. This checks declarations, not downloaded archive bytes
+or build compatibility. Setup and the [checks by impact](#choose-checks-by-impact)
+still apply.
+
+The second command checks upstream releases and the nixpkgs channel. For
+Homebrew Python, LLVM and LLD it compares each formula's stable version and
+numeric revision against the launcher requirements and
+[declared revisions](../tool/homebrew-revisions.json), not installed tools.
+A higher revision at the same version is a rebuild. Hold shared LLVM or LLD
+updates until the pair can be coordinated with an Odin rebuild and
+instrumentation checks. Odin is not a PractRand build dependency.
+
+Zig and Nix LLVM are separate checks. The latter reports the Nix selector
+unless an already active project environment supplies the exact version.
+A different catalog revision has no implied ordering. PractRand 0.96 stays
+fixed. Review MoltenVK with its SDK. A newer release does not establish compatibility.
+
+Add `--json` for an array of results. Invalid pins or failed lookups return 2.
+Differences and intentional holds are informational. For a Git index instead
+of working files, use `./tool/check-deps --offline --staged` as in the
+[publication checks](publication.md).
+
 ## Full test suite
 
 ```sh
 python3 -B tool/zig_run.py build test -Doptimize=ReleaseFast
 ```
 
-Run `./tool/pre-commit` before every commit. It checks for dependency updates,
-then runs this suite with a fresh capture directory and, for Nix runs, its own
-environment root. The suite includes Zig and Python checks and fresh SFC16, SFC32
-and SFC64 comparisons in both result modes against durable original-reference fixtures.
+The explicit `./tool/pre-commit` helper runs this suite with a fresh capture
+directory and, for Nix runs, its own environment root. The suite includes Zig and Python checks
+and fresh SFC16, SFC32 and SFC64 comparisons in both result modes against
+the durable original-reference fixtures.
 Every rewrite run executes through 2^32 bytes (4 GiB), reporting all 23
 power-of-two checkpoints from 1 KiB. The default CPU execution mode is used.
 A failed check, missing fixture or unavailable prerequisite fails the command.
@@ -129,7 +172,9 @@ Additional build options can be passed through, for example
 `tool/pre-commit -j2` to bound build concurrency.
 
 The rewrite is built directly from the current sources, independently of a
-previously installed executable. Nix builds default to `.work/full-tests/parity/`; the helper and native full tests use fresh directories. Authoritative original results remain under
+previously installed executable. The direct build command saves captures under
+`.work/full-tests/parity/` and the helper uses `.work/pre-commit.*/parity/`.
+Authoritative original results remain under
 `test/reference-results/`. The full suite never builds or executes the original
 tester and never regenerates reference fixtures. Longer reference captures are
 an explicit operation described below.
@@ -318,8 +363,8 @@ instrumented source copies, saves phase timing and reports under
 `.work/optimizations/results/`, and never edits normal sources. Compare shared
 input prefixes, keep trials sequential, and repeat measurements before making a
 performance claim. `--seconds`, `--source`, and `--output` allow focused studies.
-Each benchmark reserves a fresh `--name` before building, retains an indirect
-environment GC root and records its store identity. Use another name after an
+Each benchmark reserves a fresh `--name` before building and records its
+environment identity. Use another name after an
 interrupted run. Existing captures are never reused as new destinations.
 Removing source modules requires a fresh `--build-dir` or a new `--name`.
 Reused build directories reject stale Zig source copies before changing captured
@@ -482,8 +527,7 @@ text and numerical fixture data remain available for investigating a mismatch.
 The routine limit is 4 GiB per generator and mode. The accepted reference extends
 through 256 GiB per generator; pass `--last-exponent 38` to compare that complete
 retained span explicitly. Requests for missing later checkpoints fail rather than
-reducing coverage or regenerating a baseline. The retained reference size does
-not add a 256 GiB workload to every commit.
+reducing coverage or regenerating a baseline.
 `--fixtures FILE`, `--rewrite`, and `--output` select alternative artifact paths.
 Results and diffs go under `.work/fixture-comparison/` by default.
 
@@ -536,10 +580,13 @@ Ordinary statistical failures do not stop a case. Capture staging stays under
 file and refuses to replace an existing output. A new capture must be reviewed
 and its summary explicitly accepted with checkpoint hashes before it can be used
 by the fixture comparator. Concatenation does not grant acceptance.
-New captures root the locked environment alongside their output and frozen build
-inputs. Resuming a new capture checks that environment identity; older captures
-retain their recorded contract without retrofitting Nix metadata. Roots remain
-until the corresponding retained data is deliberately retired.
+On Apple Silicon, new captures record the verified content-addressed tool and
+source paths plus hashes of the compiler, linker, Python, archiver and SDK settings
+in `native-environment.json`. Keep the selected tools installed: the identity
+record detects drift, not a copy of the host toolchain. Linux captures retain
+their store root. Resume requires the recorded environment and executable;
+never repoint old jobs at a new provider. Captures predating environment
+metadata keep their original contract.
 The capture destination must be fresh;
 use `--output DIRECTORY` to reproduce without replacing retained fixtures.
 `--resume` restarts cases whose last attempt recorded `capture_failed`, using
@@ -606,7 +653,8 @@ required. The comparison matches rows by name within each checkpoint; see
 ## Regenerate imported data without running a battery
 
 ```sh
-python3 -B tool/import_calibration.py .local/vendor/PractRand/src/tests_core.cpp \
+source_root=$(python3 -B tool/acquire_reference.py)
+python3 -B tool/import_calibration.py "$source_root/src/tests_core.cpp" \
   --output .work/vendor-validation/calibration_data.zig \
   --permutation-output .work/vendor-validation/permutation_data.zig
 cmp src/calibration_data.zig .work/vendor-validation/calibration_data.zig

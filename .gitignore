@@ -1,6 +1,6 @@
-/.private/
-/.local/
-/.work/
+.private/
+.local/
+.work/
 /.zig-cache/
 /zig-out/
 .DS_Store

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Canonical project bootstrap. Only Nix and standard Unix tools are prerequisites.
+# Select the host provider before consulting any package store.
 set -eu
 
 fail() {
@@ -16,6 +16,10 @@ if [ "${1:-}" = --profile ]; then
     esac
     shift 2
 fi
+project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+if [ "$(/usr/bin/uname -sm)" = 'Darwin arm64' ] && [ -z "${PROJECT_NIX_ENVIRONMENT+x}" ]; then
+    exec "$project/tool/native" run practrand-zig python3 -B tool/darwin.py "$profile" "$@"
+fi
 evaluation=
 if [ "${1:-}" = --eval ]; then
     shift
@@ -23,7 +27,6 @@ if [ "${1:-}" = --eval ]; then
     evaluation=$1
     shift
 fi
-project=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 
 nix=$(command -v nix || true)
 if [ -z "$nix" ] && [ -x /nix/var/nix/profiles/default/bin/nix ]; then

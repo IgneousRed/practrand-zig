@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 
-from job_runtime import retain_environment
+from job_runtime import native_dev, retain_environment
 from acquire_reference import ensure
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -403,9 +403,10 @@ def main():
             raise ValueError('cannot resume with a changed reference executable')
         # Legacy captures retain their original executable/dependency contract.
         # New captures must resume under the environment already recorded.
-        if 'nix_environment' in provenance:
-            if provenance['nix_environment'] != retain_environment(output):
-                raise ValueError('cannot resume with a changed Nix environment')
+        for key in ('nix_environment', 'native_environment'):
+            if key in provenance and ((key == 'native_environment') != native_dev()
+                                      or provenance[key] != retain_environment(output)):
+                raise ValueError('cannot resume with a changed reference environment')
     else:
         work = (options.work_dir.resolve() if options.work_dir else
                 Path(tempfile.mkdtemp(prefix='reference-sfc-', dir=ROOT / '.work')))
@@ -426,7 +427,7 @@ def main():
                           'tool/capture_reference.py', '--output', str(output),
                           '--last-exponent', str(options.last_exponent)])
         output.mkdir(parents=True, exist_ok=False)
-        provenance['nix_environment'] = retain_environment(output)
+        provenance['native_environment' if native_dev() else 'nix_environment'] = retain_environment(output)
         publish(output / 'provenance.json', provenance)
     if not (output / 'input-prefixes.json').exists():
         publish(output / 'input-prefixes.json', input_prefixes(work))

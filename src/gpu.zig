@@ -42,7 +42,7 @@ pub const Executor = struct {
     capacity: usize,
     fpf_capacity: usize,
     supports_counts: bool,
-    ties: []u32,
+    ties: []u32 = &.{},
     device_name: [256:0]u8,
     service: Service = .{},
     fpf_service: Service = .{},
@@ -84,9 +84,7 @@ pub const Executor = struct {
         } else null;
         const fpf_capacity = if (library.lookup(*const fn (*anyopaque) callconv(.c) usize, "pr_gpu_fpf_capacity_v1")) |get_capacity| get_capacity(context) else capacity;
         if (fpf_capacity < capacity or fpf_capacity > 128 << 20 or fpf_capacity % 1024 != 0) return error.GpuLibraryIncompatible;
-        const ties = try allocator.alloc(u32, capacity / 32);
-        errdefer allocator.free(ties);
-        self.* = .{ .allocator = allocator, .library = library, .context = context, .destroy = destroy, .dispatch = dispatch, .count_dispatch = count_dispatch, .pair_dispatch = library.lookup(DispatchPair, "pr_gpu_count_pair_v1"), .extended_mod3 = extended_mod3, .fpf_add = library.lookup(AddFpf, "pr_gpu_fpf_add_v1"), .fpf_add_pair = library.lookup(AddFpfPair, "pr_gpu_fpf_add_pair_v1"), .capacity = capacity, .fpf_capacity = fpf_capacity, .supports_counts = count_support(context) != 0, .ties = ties, .device_name = name };
+        self.* = .{ .allocator = allocator, .library = library, .context = context, .destroy = destroy, .dispatch = dispatch, .count_dispatch = count_dispatch, .pair_dispatch = library.lookup(DispatchPair, "pr_gpu_count_pair_v1"), .extended_mod3 = extended_mod3, .fpf_add = library.lookup(AddFpf, "pr_gpu_fpf_add_v1"), .fpf_add_pair = library.lookup(AddFpfPair, "pr_gpu_fpf_add_pair_v1"), .capacity = capacity, .fpf_capacity = fpf_capacity, .supports_counts = count_support(context) != 0, .device_name = name };
         try self.service.init();
         errdefer self.service.deinit();
         if (self.fpf_add != null) try self.fpf_service.init();
@@ -115,8 +113,9 @@ pub const Executor = struct {
     // Called only by the owning service job. Publish RNG progress after dispatch
     // and readback succeed; the output remains private until the caller publishes it.
     pub fn classify(self: *Executor, random: *TieBits, input: []const u8, output: []u8) !void {
-        if (builtin.is_test and (input.len % 32 != 0 or input.len / 32 > self.ties.len or output.len != input.len / 16)) @panic("invalid GPU classification batch");
+        if (builtin.is_test and (input.len % 32 != 0 or input.len > self.capacity or output.len != input.len / 16)) @panic("invalid GPU classification batch");
         if (input.len == 0) return;
+        if (self.ties.len == 0) self.ties = try self.allocator.alloc(u32, self.capacity / 32);
         var fresh = random.*;
         const ties = self.ties[0 .. input.len / 32];
         // Keep the shader's low-16-bit-per-pair contract while consuming every

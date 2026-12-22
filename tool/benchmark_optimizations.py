@@ -23,7 +23,7 @@ import subprocess
 import time
 import tempfile
 
-from job_runtime import retain_environment, snapshot
+from job_runtime import native_dev, retain_environment, snapshot
 
 
 def instrument(text):
@@ -252,7 +252,10 @@ def main():
         parser.error('--seconds must be finite and positive')
     if args.threads is not None and (args.threads < 1 or args.executable is not None):
         parser.error('--threads requires a positive count and a private source build')
-    retained = args.output / (args.name + '-nix')
+    retained = args.output / (args.name + ('-native' if native_dev() else '-nix'))
+    if any((args.output / (args.name + suffix)).exists(follow_symlinks=False)
+           for suffix in ('-native', '-nix')):
+        parser.error('benchmark name already reserved; choose a fresh --name')
     runtime_manifest = args.output / f'{args.name}-runtime.json'
     if runtime_manifest.exists(follow_symlinks=False) or any(
             (args.output / f'{args.name}-{source}.{suffix}').exists(follow_symlinks=False)
@@ -294,8 +297,8 @@ def main():
             result = measure(paths['tester'], generator, width, args.seconds, args.output / f'{args.name}-{name}',
                              battery=int(args.battery == 'expanded'))
             result.update(worker_limit=args.threads, auxiliary_seed=auxiliary_seed,
-                          clock='monotonic' if private_build else 'provided executable',
-                          nix_environment=environment)
+                          clock='monotonic' if private_build else 'provided executable')
+            result['native_environment' if native_dev() else 'nix_environment'] = environment
             (args.output / f'{args.name}-{name}.json').write_text(json.dumps(result, indent=2) + '\n')
             print(json.dumps({'completed': args.name, 'source': name, 'bytes': result['bytes'],
                               'seconds': result['seconds'], 'mib_per_second': result['mib_per_second']}), flush=True)

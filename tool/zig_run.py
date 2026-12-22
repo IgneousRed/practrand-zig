@@ -10,6 +10,7 @@ from job_runtime import DEFAULT_INSTALL, active_environment, native_cpu
 import vulkan_run
 
 ROOT = Path(__file__).resolve().parents[1]
+LLVM_VERSION = '23.1.8'
 
 
 def check_native_build(arguments):
@@ -23,19 +24,23 @@ def check_native_build(arguments):
         sys.exit('Use native host build/test options only; for Vulkan or cross builds use ./tool/dev')
 
 
+def verification_path():
+    # Zig keeps its own backend. Only standalone C/C++ checks and the
+    # independent SFC generator use these Homebrew tools.
+    llvm = Path('/opt/homebrew/opt/llvm/bin')
+    lld = Path('/opt/homebrew/opt/lld/bin')
+    for exe in (llvm / 'clang', llvm / 'clang++', lld / 'ld64.lld'):
+        if not exe.is_file() or not re.search(rf'\b{re.escape(LLVM_VERSION)}\b', subprocess.check_output(
+                [exe, '--version'], text=True).splitlines()[0]):
+            sys.exit(f'Native verification requires Homebrew llvm and lld {LLVM_VERSION}')
+    return f"{llvm}:{lld}:{os.environ['PATH']}"
+
+
 def native_environment(arguments, directory):
     env = dict(os.environ, ZIG_GLOBAL_CACHE_DIR=str(directory / 'global-cache'),
                CLANG_MODULE_CACHE_PATH=str(directory / 'clang-modules'))
     if any(arg in ('test', 'test-unit', 'check') for arg in arguments):
-        # Zig keeps its own backend. Only standalone C/C++ checks and the
-        # independent SFC generator use these Homebrew tools.
-        llvm = Path('/opt/homebrew/opt/llvm/bin')
-        lld = Path('/opt/homebrew/opt/lld/bin')
-        for exe in (llvm / 'clang', llvm / 'clang++', lld / 'ld64.lld'):
-            if not exe.is_file() or not re.search(r'\b23\.1\.7\b', subprocess.check_output(
-                    [exe, '--version'], text=True).splitlines()[0]):
-                sys.exit('Native verification requires Homebrew llvm and lld 23.1.7')
-        env['PATH'] = f"{llvm}:{lld}:{env['PATH']}"
+        env['PATH'] = verification_path()
     if any(arg in ('-Dmetal=true', '-Dmetal-fpf=true') for arg in arguments):
         stubs = Path(env['SDKROOT']) / 'usr/lib'
         if not (stubs / 'libc++.1.tbd').is_file():

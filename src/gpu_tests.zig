@@ -10,6 +10,11 @@ const ClassifyJob = struct {
     random: *TieBits,
     input: []const u8,
     output: []u8,
+    fn submit(job: *@This()) !void {
+        var request = Gpu.Request.init(.{ .context = job, .run = run });
+        job.gpu.start(&request);
+        try job.gpu.wait(&request);
+    }
     fn run(raw: *anyopaque) !void {
         const job: *@This() = @ptrCast(@alignCast(raw));
         try job.gpu.classify(job.random, job.input, job.output);
@@ -105,9 +110,7 @@ test "GPU C8 matches CPU bytes and exact RNG progress across tails and reused ba
                     @memset(output, 0xa5);
                     const begin = 16 + alignment;
                     var job = ClassifyJob{ .gpu = &device, .random = &actual, .input = bytes, .output = output[begin..][0 .. len / 16] };
-                    var request = Gpu.Request.init(.{ .context = &job, .run = ClassifyJob.run });
-                    device.start(&request);
-                    try device.wait(&request);
+                    try job.submit();
                     try std.testing.expectEqualSlices(u8, expected[0 .. len / 16], output[begin..][0 .. len / 16]);
                     try std.testing.expectEqualDeep(reference, actual);
                     for (output[0..begin]) |guard| try std.testing.expectEqual(@as(u8, 0xa5), guard);
@@ -122,6 +125,30 @@ test "GPU C8 matches CPU bytes and exact RNG progress across tails and reused ba
             }
         }
     }
+}
+
+test "GPU tie staging is lazy and retryable without advancing RNG on failure" {
+    var allocator = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
+    var device: Gpu = undefined;
+    try device.init(allocator.allocator(), 1024, library);
+    defer device.deinit();
+
+    const input: [32]u8 = @splat(0x55);
+    var output = [_]u8{ 0xa5, 0xa5 };
+    const initial = TieBits.init(42);
+    var random = initial;
+    var job = ClassifyJob{ .gpu = &device, .random = &random, .input = input[0..0], .output = output[0..0] };
+    try job.submit();
+    job.input = &input;
+    job.output = &output;
+    try std.testing.expectError(error.OutOfMemory, job.submit());
+    try std.testing.expectEqualDeep(initial, random);
+    try std.testing.expectEqualSlices(u8, &.{ 0xa5, 0xa5 }, &output);
+
+    allocator.fail_index = std.math.maxInt(usize);
+    try job.submit();
+    allocator.fail_index = allocator.alloc_index;
+    try job.submit(); // Reuse the staging allocation.
 }
 
 test "GPU service and CPU pool progress independently and join failures before reuse" {
@@ -171,9 +198,7 @@ test "GPU service and CPU pool progress independently and join failures before r
     var reference = actual;
     cpu.classify(&reference, &input, &expected);
     var job = ClassifyJob{ .gpu = &device, .random = &actual, .input = &input, .output = &output };
-    var reuse_request = Gpu.Request.init(.{ .context = &job, .run = ClassifyJob.run });
-    device.start(&reuse_request);
-    try device.wait(&reuse_request);
+    try job.submit();
     try std.testing.expectEqualSlices(u8, &expected, &output);
     try std.testing.expectEqualDeep(reference, actual);
 }

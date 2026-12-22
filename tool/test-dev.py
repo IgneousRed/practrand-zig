@@ -13,7 +13,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = 'tool/launchers.json'
-LAUNCHERS = ('tool/dev', 'tool/environment-exec.py', 'tool/native', 'tool/check-publication')
+LAUNCHERS = ('tool/dev', 'tool/darwin.py', 'tool/environment-exec.py', 'tool/native', 'tool/check-publication')
 
 
 class VendoredLauncher(unittest.TestCase):
@@ -25,7 +25,7 @@ class VendoredLauncher(unittest.TestCase):
             with self.subTest(name=name):
                 path = ROOT / name
                 self.assertFalse(path.is_symlink())
-                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o755)
+                self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644 if name == 'tool/darwin.py' else 0o755)
                 self.assertRegex(lock[name], r'^[0-9a-f]{64}$')
                 self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), lock[name])
 

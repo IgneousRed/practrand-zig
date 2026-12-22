@@ -75,7 +75,7 @@ class Tools(unittest.TestCase):
                 self.assertIn('--no-update-lock-file', command)
                 targets = {'source.drv^out': source, 'archive.drv^out': archive}
                 Path(command[command.index('--out-link') + 1]).symlink_to(targets[command[-1]])
-            with patch('acquire_reference.active_environment'), \
+            with patch.dict(os.environ, {}, clear=True), patch('acquire_reference.active_environment'), \
                     patch('acquire_reference.platform.machine', return_value='arm64'), \
                     patch('acquire_reference.platform.system', return_value='Darwin'), \
                     patch('acquire_reference.subprocess.check_output',
@@ -101,7 +101,7 @@ class Tools(unittest.TestCase):
                 else:
                     view.mkdir()
                     (view / 'precious.cpp').write_text('retained source')
-                with patch('acquire_reference.active_environment'), \
+                with patch.dict(os.environ, {}, clear=True), patch('acquire_reference.active_environment'), \
                         patch('acquire_reference.platform.machine', return_value='arm64'), \
                         patch('acquire_reference.platform.system', return_value='Darwin'), \
                         patch('acquire_reference.subprocess.check_output',
@@ -185,15 +185,34 @@ class Tools(unittest.TestCase):
                 self.assertEqual(link.read_text(), 'original file')
                 run.assert_not_called()
 
+    def test_native_job_rejects_changed_tools_and_foreign_roots(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch.dict(os.environ, {'PROJECT_NATIVE_PROFILE': 'practrand-dev'}, clear=True), \
+                patch('job_runtime.active_environment', return_value='{"tool": "first"}') as provider:
+            job = Path(tmp)
+            link = job / 'nix-environment'
+            link.symlink_to(job / 'missing')
+            with self.assertRaises(ValueError):
+                retain_environment(job)
+            manifest = job / 'native-environment.json'
+            self.assertFalse(manifest.exists())
+            link.unlink()
+            self.assertEqual(retain_environment(job), {'tool': 'first'})
+            self.assertEqual(retain_environment(job), {'tool': 'first'})
+            provider.return_value = '{"tool": "changed"}'
+            with self.assertRaises(ValueError):
+                retain_environment(job)
+            self.assertEqual(json.loads(manifest.read_text()), {'tool': 'first'})
+
     def test_private_instrumentation_accepts_maintained_entry_point(self):
         self.assertIn('@timing', benchmark.instrument(Path('src/main.zig').read_text()))
 
     def test_benchmark_requires_a_fresh_name_before_building_or_replacing_results(self):
-        for previous in ('trial-runtime.json', 'trial-sfc16.txt', 'trial-nix'):
+        for previous in ('trial-runtime.json', 'trial-sfc16.txt', 'trial-nix', 'trial-native'):
             with self.subTest(previous=previous), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 existing = root / previous
-                if previous == 'trial-nix':
+                if previous in ('trial-nix', 'trial-native'):
                     existing.mkdir()
                 else:
                     existing.write_text('previous run')

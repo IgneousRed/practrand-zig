@@ -1,4 +1,8 @@
 #!/bin/sh
 set -eu
-"$(git rev-parse --show-toplevel)/tool/check-deps"
-exec "$(git rev-parse --show-toplevel)/tool/check-publication" --staged
+root=$(git rev-parse --show-toplevel)
+export GIT_NO_LAZY_FETCH=1
+if ! git diff --cached --quiet -- flake.nix flake.lock nix tool .githooks/pre-commit; then
+    "$root/tool/check-deps" --offline --staged
+fi
+exec "$root/tool/check-publication" --staged

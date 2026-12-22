@@ -8,26 +8,23 @@ the repository remains the authority for its requirements.
 ## Build and verification
 
 For Apple Silicon builds and full checks, see [native CPU](testing.md#native-cpu).
-For Linux, Vulkan and retained work use the locked Nix environment through `tool/dev` and the prerequisites
+For Vulkan, reference tools and retained work use the host environment through `tool/dev` and the prerequisites
 in [testing](testing.md). The [README](../README.md#build-and-run) gives the build
 and launch commands. Use `tool/zig_run.py` for an isolated local build cache and
 automatic cache cleanup and a default install prefix of `.work/install`. Explicit
 `--prefix` choices are preserved. Keep temporary captures and executables in
 ignored `.work/`; preserve original fixtures outside it.
 
-Run the compiler, formatting and warning checks appropriate to the affected
-targets before adding other analysis tools. Launch the Debug executable and
-exercise the changed CLI behavior as well as focused checks. Distinguish actual
+Choose [checks by impact](testing.md#choose-checks-by-impact). Run compiler,
+formatting and warning checks for affected targets before other analysis tools.
+For CLI changes, exercise the changed behavior in a Debug build. Distinguish actual
 runtime evidence from source inspection. Reuse earlier results only when their
 relevant inputs and environment are unchanged; never weaken a failing check.
 Report unavailable prerequisites and remaining coverage gaps.
 
-Before every commit, run `tool/check-deps` and report available updates without
-changing locks. Unavailable update sources fail the check. `tool/pre-commit`
-runs that check and the [full ReleaseFast suite](testing.md#full-test-suite),
-including all six fresh SFC comparisons.
-`test-unit` is partial validation. Review the complete diff, preserve unrelated
-work, and repeat checks invalidated by later edits. Keep topic work on its own
+Review the complete diff, preserve unrelated work, repeat checks invalidated by
+later edits and follow the [publication checks](publication.md) for the staged
+tree and committed revision. Keep topic work on its own
 branch; review and verify the integrated result before publication. A local
 commit does not by itself authorize a version change or publication.
 

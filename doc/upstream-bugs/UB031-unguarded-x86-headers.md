@@ -9,8 +9,9 @@ On Apple M2 with Apple Clang 21, this command fails inside `ia32intrin.h` with
 undeclared `__builtin_ia32_*` identifiers before producing a tool:
 
 ```sh
-clang++ -std=c++11 -fsyntax-only -I.local/vendor/PractRand/include \
-  .local/vendor/PractRand/tools/RNG_output.cpp
+source_root=$(python3 -B tool/acquire_reference.py)
+clang++ -std=c++11 -fsyntax-only -I"$source_root/include" \
+  "$source_root/tools/RNG_output.cpp"
 ```
 
 `src/platform_specifics.cpp` has the same unconditional include. The active dummy

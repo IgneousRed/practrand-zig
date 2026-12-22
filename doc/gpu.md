@@ -25,7 +25,13 @@ The backend is validated on Apple M2. Other Metal devices require validation.
 Native Linux GPU execution remains unverified.
 CPU-only builds need neither GPU option.
 
-The default Nix environment has no Vulkan SDK or runtime dependency. The Zig
+On Apple Silicon, after [native setup](testing.md#native-cpu), run
+`./tool/vulkan --setup` once. This accepts the LunarG SDK licenses and runs its
+copy-only installer in private staging. Only setup can download. It keeps the
+verified archives and a checked subset of the SDK in `~/.local/share/dev-pool/vulkan`;
+`--setup --offline` reuses those archives. No system installation is required.
+
+The default developer environment has no Vulkan SDK or runtime dependency. The Zig
 runner selects the pinned optional environment only when `-Dvulkan=true` (or
 `-Dvulkan`) is enabled. CPU and Metal builds do not download it:
 
@@ -35,19 +41,17 @@ python3 -B tool/zig_run.py build -Dvulkan=true
 ```
 
 `tool/vulkan COMMAND...` explicitly selects the optional environment for
-direct Zig commands, GPU binaries or an interactive shell. Its environment output
-and SDK are separate lazy flake outputs; neither is realized by a CPU build.
-The optional environment supplies the SDK layout selected by `VULKAN_SDK` and
-retains its own GC root. Newly captured jobs retain that complete environment;
-existing frozen environments and explicitly recorded SDKs are not reselected.
-On ARM64 macOS, [the SDK derivation](../nix/lunarg-sdk.nix) uses LunarG
-1.4.370.0 in copy-only mode, without writing system-wide SDK files.
+direct Zig commands, GPU binaries or an interactive shell. The launcher sets
+`VULKAN_SDK` and explicit driver and layer paths. Linux selects the separate
+lazy Vulkan closure. On Apple Silicon the [native provider](../tool/darwin.py)
+verifies LunarG 1.4.370.0, including the C headers, shader compiler, SPIR-V
+validator, loader, validation layer and drivers.
 [This release](https://vulkan.lunarg.com/doc/view/1.4.370.0/mac/release_notes.html)
 requires macOS 26 or later for KosmicKrisp and makes MoltenVK optional.
 The recipe installs the matching [Khronos MoltenVK 1.4.2](https://github.com/KhronosGroup/MoltenVK/releases/tag/v1.4.2)
 dynamic driver separately and adjusts its manifest to the SDK library layout.
 Both official archives are checksum-verified and retained offline. The installed
-view omits unused top-level static archives.
+view omits unused static archives and GUI applications.
 
 Linux retains the shared catalog's Vulkan headers/loader and SPIRV-Tools
 SDK 1.4.363.0 sources and shaderc 2026.1. These have evaluation-only coverage;
@@ -192,17 +196,18 @@ another heap, the backend allocates a shader buffer and records the upload or
 readback copy in the same command buffer. At the default capacity, Expanded
 uses four Vulkan buffers on the M2: a shared upload, a counter readback, and
 an FPF upload and readback. They request 57.24 MiB in total. A caller that
-also uses GPU C8 adds one 1 MiB buffer. The separate CPU tie staging reserves
-2 MiB. These figures exclude statistical storage, driver internals and
-allocation padding.
+also uses GPU C8 adds one 1 MiB buffer. The host allocates its reusable 2 MiB
+tie buffer on the first nonempty GPU classification. An Expanded run that keeps
+C8 on the CPU needs neither buffer. These figures exclude statistical storage,
+driver internals and allocation padding.
 Mapped noncoherent ranges are flushed before submission and invalidated after
 fence completion. The upload follows Vulkan's queue-submission memory guarantee.
 [Khronos synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html)
 
-For paired Vulkan histograms, the Mod3 tile contains half the device's
-reported Vulkan subgroup size, clamped to 8–128 samples per invocation. DC7
-uses twice that width. The backend queries the subgroup size at setup and
-does not benchmark or cache a preferred width.
+Standalone and paired nine-level Mod3 use half the reported Vulkan subgroup
+size, clamped to 8–128 samples per invocation; DC7 uses twice that width.
+The original six-level Mod3 entry point retains its 64-sample tile. The backend
+queries the subgroup size at setup and does not benchmark or cache a width.
 
 ## Verification
 
@@ -264,9 +269,8 @@ FPF leases, failed-call reuse,
 and FPF windows covering every exponent plus constant-zero/one inputs.
 ## Shared frozen Vulkan libraries
 
-New retained jobs root their Nix environment closure; they do not create another
-shared dependency installation. The historical pre-Nix SDK remains under
-`~/VulkanSDK/<version>`. Old frozen benchmark runtimes share their exact libraries in
+The Apple Silicon launcher does not use `~/VulkanSDK` or the Linux Nix store.
+Old frozen benchmark runtimes use their exact libraries in
 `~/.local/share/dev-pool/vulkan/<sdk-version>/<content-hash>/`.
 For recovery/maintenance of those historical runtime copies only:
 

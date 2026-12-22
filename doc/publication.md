@@ -4,14 +4,17 @@ Maintained implementation, fixtures, portable guidance and `AGENTS.md` are publi
 No companion checkout is required for building or verifying this repository.
 Local environments, captures and scratch must stay outside publication.
 
-Before a public commit and publication, review the diff and run:
+Before each public commit, review the full diff and run the
+[checks required by the change](testing.md#choose-checks-by-impact).
+To enable the hooks for this clone, run `git config core.hooksPath .githooks`.
+The pre-commit hook checks the index offline, including dependency integrity
+when tooling, Nix inputs or the hook change. The pre-push hook checks `HEAD`.
+Run only uncovered checks manually with Git and Python 3. If pushing a revision
+other than `HEAD`, audit that exact revision before pushing.
 
-```sh
-./tool/pre-commit
-./tool/check-publication --staged
-# After committing:
-./tool/check-publication --revision HEAD
-```
+- Before commit without the hook: `./tool/check-deps --offline --staged` and
+  `./tool/check-publication --staged`.
+- Before push for an uncovered revision: `./tool/check-publication --revision <commit>`.
 
 The standalone checker inspects the selected Git tree for
 reserved paths, required metadata, unsafe links and recognizable secret markers.
